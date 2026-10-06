@@ -15,7 +15,7 @@ apt-get update && apt-get install -y --no-install-recommends \
     libfftw3-dev libgsl-dev libblas-dev liblapack-dev \
     libcfitsio-dev libccfits-dev libhdf5-dev \
     libxml2-dev libxerces-c-dev libhealpix-cxx-dev \
-    libboost-all-dev libncurses5-dev libbz2-dev \
+    libboost-all-dev libncurses5-dev libbz2-dev zlib1g-dev \
     python3 python3-pip python3-dev python3-venv \
     && rm -rf /var/lib/apt/lists/*
 
@@ -43,6 +43,26 @@ echo "[install-megalib] ROOT installed at: ${ROOT_DIR}"
 
 source "${ROOT_DIR}/bin/thisroot.sh"
 
+### Geant4
+cd "${INSTALL_DIR}"
+echo "[install-megalib] Building Geant4"
+: > /tmp/cosi-geant4-env.sh
+bash "${INSTALL_DIR}/cosi-setup/build-geant4.sh" \
+    --maxthreads=4 --cleanup=yes --sourcescript=/tmp/cosi-geant4-env.sh
+source /tmp/cosi-geant4-env.sh
+GEANT4_DIR="${GEANT4DIR}"
+test -x "${GEANT4_DIR}/bin/geant4-config"
+
+set +u
+source "${INSTALL_DIR}/cosi-setup/source-geant4.sh" -p="${GEANT4_DIR}"
+set -u
+while read -r dataset dataset_variable dataset_path; do
+    if [ ! -d "${dataset_path}" ]; then
+        echo "ERROR: Missing Geant4 dataset ${dataset}: ${dataset_path}" >&2
+        exit 1
+    fi
+done < <("${GEANT4_DIR}/bin/geant4-config" --datasets)
+
 # MEGAlib
 cd "${INSTALL_DIR}"
 echo "[install-megalib] Cloning MEGAlib"
@@ -56,7 +76,8 @@ bash configure
 
 echo "[install-megalib] Building MEGAlib..."
 # select a subset of the tools we interested to speed up the make
-make -j4 link glo geo spe rev siv res mim fre
+make -j4 link glo geo spe rev siv res mim fre cos
+test -x "${MEGALIB}/bin/cosima"
 
 cat > /etc/profile.d/megalib.sh <<EOF
 export ROOTSYS="${ROOT_DIR}"
@@ -68,11 +89,17 @@ cd "\${ROOTSYS}" && source "./bin/thisroot.sh"
 cd "\${__megalib_old_pwd}"
 unset __megalib_old_pwd
 
+source "${INSTALL_DIR}/cosi-setup/source-geant4.sh" -p="${GEANT4_DIR}"
 export MEGALIB="${INSTALL_DIR}/megalib"
 source "${INSTALL_DIR}/cosi-setup/source-megalib.sh" -p="\${MEGALIB}"
 EOF
 
+ln -sf /etc/profile.d/megalib.sh "${MEGALIB}/bin/source-megalib.sh"
+rm /tmp/cosi-geant4-env.sh
+bash -c 'source /etc/profile.d/megalib.sh && cosima -h'
+
 echo "[install-megalib] Done."
 echo "  ROOT    : ${ROOT_DIR}"
+echo "  Geant4 : ${GEANT4_DIR}"
 echo "  MEGAlib : ${INSTALL_DIR}/megalib"
 echo "  ENV hook: /etc/profile.d/megalib.sh"
