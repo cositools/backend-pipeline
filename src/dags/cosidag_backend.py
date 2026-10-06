@@ -49,14 +49,19 @@ def build_custom(dag):
         ),
     )
 
-    cosi_workspace = os.getenv("COSI_WORKSPACE", "/Users/wing/SSL/COSI")
+    cosi_workspace = os.path.normpath(
+        os.getenv("COSI_WORKSPACE")
+        or os.getenv("HOST_WORKSPACE_PATH")
+        or "/Users/wing/SSL/COSI"
+    )
     container_data_root = os.getenv(
         "COSI_DATA_DIR",
         "/srv/cosi-sdc/data",
     )
-    host_data_root = os.getenv(
-        "COSI_HOST_DATA_ROOT",
-        f"{cosi_workspace}/COSI-SDC/data",
+    host_data_root = os.path.normpath(
+        os.getenv("COSI_HOST_DATA_ROOT")
+        or os.getenv("HOST_DATA_PATH")
+        or f"{cosi_workspace}/COSI-SDC/data"
     )
     template_config = os.getenv(
         "COSI_NUCLEARIZER_TEMPLATE",
