@@ -22,13 +22,6 @@ from airflow.operators.python import PythonOperator
 from airflow.providers.docker.operators.docker import DockerOperator
 from cosidag import COSIDAG
 from docker.types import Mount
-from pipeline.aux_ops import (
-    generate_attitude,
-    generate_bkg,
-    generate_catfile,
-    generate_instr_hk,
-    render_joblog,
-)
 from pipeline.backend_ops import prepare_nuclearizer_run
 
 
@@ -127,6 +120,20 @@ def build_custom(dag):
         dag=dag,
     )
 
+    prepare_run >> run_nuclearizer
+
+    ### Start with L0-to-L2 only; enable auxiliary tasks through Airflow Variables.
+    if Variable.get("backend_generate_auxiliary", default_var="false").strip().lower() != "true":
+        return
+
+    from pipeline.aux_ops import (
+        generate_attitude,
+        generate_bkg,
+        generate_catfile,
+        generate_instr_hk,
+        render_joblog,
+    )
+
     l0_file_template = (
         "{{ ti.xcom_pull(task_ids='resolve_inputs', key='l0_file') }}"
     )
@@ -185,7 +192,6 @@ def build_custom(dag):
         dag=dag,
     )
 
-    prepare_run >> run_nuclearizer
     run_nuclearizer >> bkg_generate
     [run_nuclearizer, att_generate, bkg_generate, instr_hk_generate] >> joblog_render
     [run_nuclearizer, att_generate, bkg_generate, instr_hk_generate,
