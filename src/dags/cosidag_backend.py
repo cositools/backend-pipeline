@@ -219,7 +219,6 @@ with COSIDAG(
         ),
     ],
     policy="file-driven",
-    only_basename=f"regex:{L0_INPUT_PATTERN}",
     file_patterns={
         "l0_file": f"regex:{L0_INPUT_PATTERN}",
     },
