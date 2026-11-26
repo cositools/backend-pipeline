@@ -5,9 +5,6 @@
 # Notes   : Runs the file-driven Nuclearizer L0-to-L2 backend pipeline.
 #############################################################################
 
-#############################################################################
-# Imports
-#############################################################################
 
 from datetime import datetime
 from pathlib import Path
@@ -18,27 +15,21 @@ sys.path.append("/home/gamma/airflow/modules")
 sys.path.append(str(Path(__file__).resolve().parent.parent))
 
 from airflow.models import Variable
-from airflow.operators.python import PythonOperator
+from airflow.operators.empty import EmptyOperator
+from airflow.operators.python import ExternalPythonOperator, PythonOperator
 from airflow.providers.docker.operators.docker import DockerOperator
 from cosidag import COSIDAG
 from docker.types import Mount
-from pipeline.backend_ops import prepare_nuclearizer_run
+from pipeline.nuclearizer_run import prepare_nuclearizer_run
+from pipeline.aux_products import render_joblog, run_auxiliary_writer
 
-
-#############################################################################
-# Globals
-#############################################################################
 
 # Daily observation runs only - transient alerts are handled by
-# cosidag_fast_transient (see README, "DAG tiers")
+# cosidag_backend_fast (see README, "DAG tiers")
 L0_INPUT_PATTERN = (
     r"COSI_L0_obs_\d{4}_\d{3}_apid0x0[Ee]2_v\d{2}\.dat"
 )
 
-
-#############################################################################
-# Backend Task Builder
-#############################################################################
 
 def build_custom(dag):
     container_image = Variable.get(
@@ -49,49 +40,44 @@ def build_custom(dag):
         ),
     )
 
-    cosi_workspace = os.path.normpath(
+    host_workspace_dir = os.path.normpath(
         os.getenv("COSI_WORKSPACE")
         or os.getenv("HOST_WORKSPACE_PATH")
         or "/Users/wing/SSL/COSI"
     )
-    container_data_root = os.getenv(
+    container_data_dir = os.getenv(
         "COSI_DATA_DIR",
         "/srv/cosi-sdc/data",
     )
-    host_data_root = os.path.normpath(
+    host_data_dir = os.path.normpath(
         os.getenv("COSI_HOST_DATA_ROOT")
         or os.getenv("HOST_DATA_PATH")
-        or f"{cosi_workspace}/COSI-SDC/data"
+        or f"{host_workspace_dir}/COSI-SDC/data"
     )
-    template_config = os.getenv(
-        "COSI_NUCLEARIZER_TEMPLATE",
-        f"{container_data_root}/config/backend/configs/L0_to_L2.cfg",
-    )
-    saa_file = os.getenv(
+    nuclearizer_templates_dir = f"{container_data_dir}/config/backend/template"
+    saa_intervals_path = os.getenv(
         "COSI_SAA_INTERVALS_FILE",
-        f"{container_data_root}/config/backend/inputs/cosi_view_intervals.csv",
-    )
-    output_root = os.getenv(
-        "COSI_BACKEND_PRODUCT_ROOT",
-        f"{container_data_root}/products/ged",
-    )
-    generated_config_root = os.getenv(
-        "COSI_BACKEND_GENERATED_CONFIG_ROOT",
-        f"{container_data_root}/work/backend/configs",
+        f"{container_data_dir}/config/backend/inputs/cosi_view_intervals.csv",
     )
 
-    prepare_run = PythonOperator(
+    products_dir = os.getenv(
+        "COSI_BACKEND_PRODUCT_ROOT",
+        f"{container_data_dir}/products/ged",
+    )
+
+    generated_configs_dir = f"{container_data_dir}/config/backend/generated"
+
+    science_l0_path = "{{ ti.xcom_pull(task_ids='resolve_inputs', key='l0_file') }}"
+
+    prepare_nuclearizer_config = PythonOperator(
         task_id="prepare_nuclearizer_run",
         python_callable=prepare_nuclearizer_run,
         op_kwargs={
-            "l0_file": (
-                "{{ ti.xcom_pull("
-                "task_ids='resolve_inputs', key='l0_file') }}"
-            ),
-            "template_config": template_config,
-            "saa_file": saa_file,
-            "output_root": output_root,
-            "generated_config_root": generated_config_root,
+            "l0_file": science_l0_path,
+            "template_config": nuclearizer_templates_dir,
+            "saa_file": saa_intervals_path,
+            "output_root": products_dir,
+            "generated_config_root": generated_configs_dir,
         },
         dag=dag,
     )
@@ -104,13 +90,13 @@ def build_custom(dag):
         mount_tmp_dir=False,
         mounts=[
             Mount(
-                source=host_data_root,
-                target=container_data_root,
+                source=host_data_dir,
+                target=container_data_dir,
                 type="bind",
             ),
             Mount(
-                source=cosi_workspace,
-                target=cosi_workspace,
+                source=host_workspace_dir,
+                target=host_workspace_dir,
                 type="bind",
                 read_only=True,
             ),
@@ -125,87 +111,86 @@ def build_custom(dag):
         dag=dag,
     )
 
-    prepare_run >> run_nuclearizer
+    prepare_nuclearizer_config >> run_nuclearizer
 
-    ### Start with L0-to-L2 only; enable auxiliary tasks through Airflow Variables.
+    bundle_inputs = {"l0_file": science_l0_path, "output_root": products_dir}
+
+    sdc_python_path = os.getenv("EXTERNAL_PYTHON_SDC", "/home/gamma/envs/sdc/bin/python")
+    pipeline_source_dir = str(Path(__file__).resolve().parent.parent)
+    sdc_environment = {
+        "COSI_SDC_ROOT": os.getenv("COSI_SDC_ROOT", ""),
+        "COSI_SDC_TOOLS_DIR": os.getenv("COSI_SDC_TOOLS_DIR", ""),
+        "COSI_HK_INPUT_DIR": os.getenv("COSI_HK_INPUT_DIR", ""),
+        "COSI_HK_CTM_FILE": os.getenv("COSI_HK_CTM_FILE", ""),
+        "COSI_HK_STRIP_MAP": os.getenv("COSI_HK_STRIP_MAP", ""),
+    }
+    instr_hk_generate = ExternalPythonOperator(
+        task_id="instr_hk_generate",
+        python=sdc_python_path,
+        python_callable=run_auxiliary_writer,
+        expect_airflow=False,
+        op_kwargs={
+            "function_name": "generate_instr_hk",
+            "kwargs": bundle_inputs,
+            "pipeline_root": pipeline_source_dir,
+            "environment": sdc_environment,
+        },
+        dag=dag,
+    )
+
+    bundle_complete = EmptyOperator(
+        task_id="bundle_complete", trigger_rule="none_failed", dag=dag,
+    )
+    [instr_hk_generate, run_nuclearizer] >> bundle_complete
+
     if Variable.get("backend_generate_auxiliary", default_var="false").strip().lower() != "true":
         return
 
-    from pipeline.aux_ops import (
-        generate_attitude,
-        generate_bkg,
-        generate_catfile,
-        generate_instr_hk,
-        render_joblog,
-    )
-
-    l0_file_template = (
-        "{{ ti.xcom_pull(task_ids='resolve_inputs', key='l0_file') }}"
-    )
-
-    att_generate = PythonOperator(
-        task_id="att_generate",
-        python_callable=generate_attitude,
-        op_kwargs={
-            "l0_file": l0_file_template,
-            "output_root": output_root,
-        },
-        dag=dag,
-    )
-
-    bkg_generate = PythonOperator(
+    bkg_generate = ExternalPythonOperator(
         task_id="bkg_generate",
-        python_callable=generate_bkg,
+        python=sdc_python_path,
+        python_callable=run_auxiliary_writer,
+        expect_airflow=False,
         op_kwargs={
-            "l0_file": l0_file_template,
-            "output_root": output_root,
+            "function_name": "generate_bkg",
+            "kwargs": bundle_inputs,
+            "pipeline_root": pipeline_source_dir,
+            "environment": sdc_environment,
         },
         trigger_rule="none_failed",
-        dag=dag,
-    )
-
-    instr_hk_generate = PythonOperator(
-        task_id="instr_hk_generate",
-        python_callable=generate_instr_hk,
-        op_kwargs={
-            "l0_file": l0_file_template,
-            "output_root": output_root,
-        },
         dag=dag,
     )
 
     joblog_render = PythonOperator(
         task_id="joblog_render",
         python_callable=render_joblog,
-        op_kwargs={
-            "l0_file": l0_file_template,
-            "output_root": output_root,
-        },
+        op_kwargs=bundle_inputs,
         trigger_rule="all_done",
         dag=dag,
     )
 
     # Catalog runs last
-    catfile_generate = PythonOperator(
+    catfile_generate = ExternalPythonOperator(
         task_id="catfile_generate",
-        python_callable=generate_catfile,
+        python=sdc_python_path,
+        python_callable=run_auxiliary_writer,
+        expect_airflow=False,
         op_kwargs={
-            "l0_file": l0_file_template,
-            "output_root": output_root,
+            "function_name": "generate_catfile",
+            "kwargs": bundle_inputs,
+            "pipeline_root": pipeline_source_dir,
+            "environment": sdc_environment,
         },
         trigger_rule="none_failed",
         dag=dag,
     )
 
     run_nuclearizer >> bkg_generate
-    [run_nuclearizer, att_generate, bkg_generate, instr_hk_generate] >> joblog_render
-    [run_nuclearizer, att_generate, bkg_generate, instr_hk_generate,
+    [run_nuclearizer, bkg_generate, instr_hk_generate] >> joblog_render
+    [run_nuclearizer, bkg_generate, instr_hk_generate,
      joblog_render] >> catfile_generate
+    catfile_generate >> bundle_complete
 
-
-#############################################################################
-# Backend DAG
-#############################################################################
 
 with COSIDAG(
     dag_id="cosidag_backend",
@@ -219,6 +204,7 @@ with COSIDAG(
         ),
     ],
     policy="file-driven",
+    only_basename=f"regex:{L0_INPUT_PATTERN}",
     file_patterns={
         "l0_file": f"regex:{L0_INPUT_PATTERN}",
     },
@@ -227,8 +213,8 @@ with COSIDAG(
     min_files=1,
     max_active_runs=1,
     max_active_tasks=1,
-    concurrency=1,
-    auto_retrig=False,
+    auto_retrig=True,
+    sensor_timeout_seconds=7 * 24 * 3600,
     build_custom=build_custom,
     tags=["cosidag", "backend", "nuclearizer", "ged"],
 ) as dag:

@@ -1,0 +1,227 @@
+#############################################################################
+# File    : nuclearizer_run.py
+# Author  : WingYeung Ma
+# Version : 2026-07-23 - Initial version.
+# Notes   : Prepares file-driven Nuclearizer L0-to-L2 processing runs.
+#############################################################################
+
+
+from __future__ import annotations
+
+import calendar
+import re
+import xml.etree.ElementTree as ElementTree
+from dataclasses import dataclass
+from datetime import date, timedelta
+from pathlib import Path
+
+
+TRANSIENT_APIDS = frozenset(range(0x0DA, 0x0DF))
+OBSERVATION_APIDS = frozenset(range(0x0E0, 0x0E5))
+NUCLEARIZER_APIDS = frozenset({0x0DD, 0x0E2, 0x0E3})
+
+
+OBSERVATION_FILENAME = re.compile(
+    r"^COSI_L0_obs_(?P<year>\d{4})_(?P<day_of_year>\d{3})_"
+    r"apid0x(?P<apid>[0-9A-Fa-f]{3})_v(?P<version>\d{2})\.dat$"
+)
+TRANSIENT_FILENAME = re.compile(
+    r"^COSI_L0_transient_alert(?P<alert_number>[1-9]\d*)_"
+    r"(?P<year>\d{4})_(?P<day_of_year>\d{3})_"
+    r"apid0x(?P<apid>[0-9A-Fa-f]{3})_v(?P<version>\d{2})\.dat$"
+)
+
+
+@dataclass(frozen=True)
+class L0FileInfo:
+    path: Path
+    product: str
+    observation_date: date
+    apid: int
+    version: int
+    alert_number: int | None = None
+
+    @property
+    def observation_id(self) -> str:
+        return self.observation_date.strftime("%Y%m%d")
+
+
+def parse_l0_filename(file_path: str | Path) -> L0FileInfo:
+    path = Path(file_path)
+    match = OBSERVATION_FILENAME.fullmatch(path.name)
+    product = "observation"
+
+    if match is None:
+        match = TRANSIENT_FILENAME.fullmatch(path.name)
+        product = "transient"
+
+    if match is None:
+        raise ValueError(f"Not a COSI ICD L0 filename: {path.name}")
+
+    year = int(match.group("year"))
+    day_of_year = int(match.group("day_of_year"))
+    days_in_year = 366 if calendar.isleap(year) else 365
+    if not 1 <= day_of_year <= days_in_year:
+        raise ValueError(
+            f"Invalid UTC day-of-year {day_of_year:03d} for {year}"
+        )
+
+    apid = int(match.group("apid"), 16)
+    expected_apids = (
+        OBSERVATION_APIDS if product == "observation" else TRANSIENT_APIDS
+    )
+    if apid not in expected_apids:
+        raise ValueError(
+            f"APID 0x{apid:03X} is not a documented {product} APID"
+        )
+
+    version = int(match.group("version"))
+    if version < 1:
+        raise ValueError("L0 file versions start at 01")
+
+    observation_date = date(year, 1, 1) + timedelta(days=day_of_year - 1)
+    alert_number = (
+        int(match.group("alert_number")) if product == "transient" else None
+    )
+    return L0FileInfo(
+        path=path,
+        product=product,
+        observation_date=observation_date,
+        apid=apid,
+        version=version,
+        alert_number=alert_number,
+    )
+
+
+def sequence_id(info: L0FileInfo) -> str:
+    # sequence ID: YYYYMMDD (daily) or the trigger ID YYMMDDXXX (burst).
+    if info.product == "transient":
+        from pipeline.burst_alert import alert_trigger_id
+
+        return alert_trigger_id(info.path)
+    return info.observation_id
+
+
+def bundle_root(info: L0FileInfo, output_root: str | Path) -> Path:
+    if info.product == "transient":
+        trigger_id = sequence_id(info)
+        trigger_month = f"20{trigger_id[:2]}_{trigger_id[2:4]}"
+        return Path(output_root) / trigger_month / trigger_id / "current"
+    return Path(output_root) / info.observation_id
+
+
+def work_root(info: L0FileInfo, output_root: str | Path) -> Path:
+    bundle_dir = bundle_root(info, output_root)
+    if info.product == "transient":
+        return bundle_dir.parent / "work"
+    return bundle_dir
+
+
+def nuclearizer_product_name(
+    observation_id: str,
+    level: str,
+    split_number: int = 0,
+    product: str = "observation",
+) -> str:
+    # Daily: csYYYYMMDDged_NN_<level>.fits. Burst: ICD csYYMMDDXXXgct_<level>.fits.
+    normalized_level = level.lower()
+    if normalized_level not in {"l1a", "l1b", "l2"}:
+        raise ValueError(f"Unsupported Nuclearizer product level: {level}")
+    if split_number < 0 or split_number > 99:
+        raise ValueError("Split number must be between 0 and 99")
+    if product == "transient":
+        return f"cs{observation_id}gct_{normalized_level}.fits"
+    return f"cs{observation_id}ged_{split_number:02d}_{normalized_level}.fits"
+
+
+def _set_required_text(
+    xml_root: ElementTree.Element,
+    xpath: str,
+    value: str,
+) -> None:
+    element = xml_root.find(xpath)
+    if element is None:
+        raise ValueError(f"Nuclearizer template is missing {xpath}")
+    element.text = value
+
+
+def prepare_nuclearizer_run(
+    l0_file: str | Path,
+    template_config: str | Path,
+    saa_file: str | Path,
+    output_root: str | Path,
+    generated_config_root: str | Path,
+    split_number: int = 0,
+    run_root: str | Path | None = None,
+) -> str:
+    l0_info = parse_l0_filename(l0_file)
+    if l0_info.apid not in NUCLEARIZER_APIDS:
+        raise ValueError(
+            f"Nuclearizer does not support APID 0x{l0_info.apid:03X}"
+        )
+
+    template_config_path = Path(template_config)
+
+    if template_config_path.is_dir():
+        template_name = "L0_to_L2_transient.cfg" if l0_info.product == "transient" else "L0_to_L2.cfg"
+        template_config_path = template_config_path / l0_info.observation_id / template_name
+    if not template_config_path.is_file():
+        raise FileNotFoundError(
+            f"Nuclearizer template does not exist: {template_config_path}"
+        )
+    if not l0_info.path.is_file():
+        raise FileNotFoundError(f"L0 input does not exist: {l0_info.path}")
+    saa_intervals_path = Path(saa_file)
+    if not saa_intervals_path.is_file():
+        raise FileNotFoundError(
+            f"SAA interval input does not exist: {saa_intervals_path}"
+        )
+
+    if l0_info.product == "transient" and not run_root:
+        # Burst FITS go in current/ and TRA goes in work/.
+        sequence = sequence_id(l0_info)
+        l1a_dir = l1b_dir = l2_dir = bundle_root(l0_info, output_root)
+        tra_dir = work_root(l0_info, output_root)
+        fits_filenames = {
+            level: nuclearizer_product_name(sequence, level, product="transient")
+            for level in ("l1a", "l1b", "l2")
+        }
+        tra_filename = f"cs{sequence}gct_l1b.tra"
+    else:
+        bundle_dir = Path(run_root) if run_root else bundle_root(l0_info, output_root)
+        l1a_dir = bundle_dir / "L1a"
+        l1b_dir = tra_dir = bundle_dir / "L1b"
+        l2_dir = bundle_dir / "L2"
+        fits_filenames = {
+            level: nuclearizer_product_name(l0_info.observation_id, level, split_number)
+            for level in ("l1a", "l1b", "l2")
+        }
+        tra_filename = f"cs{l0_info.observation_id}ged_{split_number:02d}_l1b.tra"
+    for directory in (l1a_dir, l1b_dir, l2_dir, tra_dir):
+        directory.mkdir(parents=True, exist_ok=True)
+
+    l1a_path = l1a_dir / fits_filenames["l1a"]
+    l1b_path = l1b_dir / fits_filenames["l1b"]
+    l2_path = l2_dir / fits_filenames["l2"]
+    tra_path = tra_dir / tra_filename
+
+    tree = ElementTree.parse(template_config_path)
+    xml_root = tree.getroot()
+    runtime_paths = {
+        "./ModuleOptions/XmlTagMeasurementLoaderL0/FileName": l0_info.path,
+        "./ModuleOptions/XmlTagSaverMeasurementsFITSL1a/FileName": l1a_path,
+        "./ModuleOptions/XmlTagEventSaver/FileName": tra_path,
+        "./ModuleOptions/XmlTagSaverMeasurementsFITSL1b/FileName": l1b_path,
+        "./ModuleOptions/XmlTagSaverMeasurementsFITSL2/FileName": l2_path,
+        "./ModuleOptions/XmlTagSaverMeasurementsFITSL2/SAAFileName": saa_intervals_path,
+    }
+    for xpath, path in runtime_paths.items():
+        _set_required_text(xml_root, xpath, str(path))
+
+    dated_configs_dir = Path(generated_config_root) / l0_info.observation_id
+    dated_configs_dir.mkdir(parents=True, exist_ok=True)
+
+    config_suffix = "_pass" if run_root else ""
+    generated_config_path = dated_configs_dir / f"{l0_info.path.stem}{config_suffix}_nuclearizer.cfg"
+    tree.write(generated_config_path, encoding="utf-8", xml_declaration=True)
+    return str(generated_config_path)
