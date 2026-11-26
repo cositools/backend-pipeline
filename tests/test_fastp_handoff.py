@@ -1,4 +1,3 @@
-### Check the handoff's stable child identity and settings merge without science dependencies.
 
 import hashlib
 from pathlib import Path

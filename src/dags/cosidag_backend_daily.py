@@ -21,7 +21,7 @@ from airflow.providers.docker.operators.docker import DockerOperator
 from cosidag import COSIDAG
 from docker.types import Mount
 from pipeline.nuclearizer_run import prepare_nuclearizer_run
-from pipeline.aux_products import run_auxiliary_writer
+from pipeline.aux_products import render_joblog, run_auxiliary_writer
 
 
 # Daily observation runs only
@@ -145,8 +145,6 @@ def build_custom(dag):
     if Variable.get("backend_generate_auxiliary", default_var="false").strip().lower() != "true":
         return
 
-    from pipeline.aux_products import render_joblog
-
     bkg_generate = ExternalPythonOperator(
         task_id="bkg_generate",
         python=sdc_python_path,
@@ -214,7 +212,6 @@ with COSIDAG(
     min_files=1,
     max_active_runs=1,
     max_active_tasks=1,
-    concurrency=1,
     auto_retrig=True,
     sensor_timeout_seconds=7 * 24 * 3600,
     build_custom=build_custom,

@@ -1,5 +1,5 @@
 #############################################################################
-# File    : test_backend_ops.py
+# File    : test_nuclearizer_run.py
 # Author  : WingYeung Ma
 # Version : 2026-07-23 - Initial version.
 # Notes   : Tests backend APID routing, naming, and config generation.

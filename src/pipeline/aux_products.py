@@ -18,12 +18,11 @@ COSI_SDC_ROOT_DEFAULT = "/home/gamma/airflow/modules_pool_sdc"
 BURST_HK_REPORT = "hk_report.json"
 
 
-def _import_auxiliary():
+def _add_sdc_paths():
     # Add COSI-SDC and SSL's packet readers to the import path.
     for path in (os.getenv("COSI_SDC_TOOLS_DIR"), os.getenv("COSI_SDC_ROOT") or COSI_SDC_ROOT_DEFAULT):
         if path and path not in sys.path:
             sys.path.insert(0, path)
-    import auxiliary.src
 
 
 def run_auxiliary_writer(function_name, kwargs, pipeline_root, environment):
@@ -72,7 +71,7 @@ def generate_attitude(
     if not Path(ephemeris_path).is_file():
         raise FileNotFoundError(f"FD ephemeris file not found: {ephemeris_path}")
 
-    _import_auxiliary()
+    _add_sdc_paths()
     from auxiliary.src import fitsbase
     from auxiliary.src.att.generate import generate
 
@@ -106,7 +105,7 @@ def generate_bkg(
     if not l1a_path.is_file():
         raise FileNotFoundError(f"L1a product not found for bkg feeder: {l1a_path}")
 
-    _import_auxiliary()
+    _add_sdc_paths()
     from auxiliary.src.bkg.ged_rates import ged_rates_from_l1a
     from auxiliary.src.bkg.generate import write_bkg_file
 
@@ -147,7 +146,7 @@ def generate_instr_hk(
     if not Path(input_dir).is_dir():
         raise FileNotFoundError(f"HK input folder not found: {input_dir}")
 
-    _import_auxiliary()
+    _add_sdc_paths()
     from auxiliary.src.instr_hk import icd_hk
 
     hk_inputs = icd_hk.find_inputs(input_dir)
@@ -208,7 +207,7 @@ def generate_burst_hk(
     if not (ctm_file and strip_map):
         raise ValueError("HK conversion inputs not configured (COSI_HK_CTM_FILE, COSI_HK_STRIP_MAP)")
 
-    _import_auxiliary()
+    _add_sdc_paths()
     from auxiliary.src.instr_hk import icd_hk
 
     hk_inputs = icd_hk.find_inputs(input_dir)
@@ -257,7 +256,7 @@ def render_joblog(
     output_root: str | Path,
     **context,
 ) -> str:
-    _import_auxiliary()
+    _add_sdc_paths()
     from auxiliary.src.joblog.generate import write_joblog
 
     l0_info = parse_l0_filename(l0_file)
@@ -296,7 +295,7 @@ def generate_catfile(
     l0_file: str | Path,
     output_root: str | Path,
 ) -> str:
-    _import_auxiliary()
+    _add_sdc_paths()
     from auxiliary.src.catfile.generate import write_catfile
 
     l0_info = parse_l0_filename(l0_file)
