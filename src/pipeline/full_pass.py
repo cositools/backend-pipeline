@@ -2,7 +2,6 @@
 # File    : full_pass.py
 # Author  : WingYeung Ma
 # Version : 2026-11-25 - Initial version.
-# Notes   : 
 #############################################################################
 
 from __future__ import annotations
@@ -17,12 +16,12 @@ SUMMARY_NAME = "pass_summary.json"
 HANDOFF_NAME = "comprehensive_handoff.json"
 
 
-def pass_id(l0_file: str | Path) -> str: 
+def pass_id(l0_file: str | Path) -> str:
     l0_info = parse_l0_filename(l0_file)
     return f"{l0_info.observation_id}_v{l0_info.version:02d}"
 
 
-def pass_run_root(l0_file: str | Path, output_root: str | Path) -> Path: 
+def pass_run_root(l0_file: str | Path, output_root: str | Path) -> Path:
     l0_info = parse_l0_filename(l0_file)
     return Path(output_root) / l0_info.observation_id / f"v{l0_info.version:02d}"
 
@@ -32,7 +31,7 @@ def prepare_pass(
     work_root: str | Path,
     output_root: str | Path,
     max_gap_s: float = DEFAULT_MAX_GAP_S,
-) -> dict: 
+) -> dict:
     pass_identifier = pass_id(l0_file)
     run_root = pass_run_root(l0_file, output_root)
     delta_l0_dir = Path(work_root) / pass_identifier
@@ -43,7 +42,7 @@ def prepare_pass(
     return summary
 
 
-def write_comprehensive_handoff(run_root: str | Path) -> str: 
+def write_comprehensive_handoff(run_root: str | Path) -> str:
     run_root = Path(run_root)
     summary = json.loads((run_root / SUMMARY_NAME).read_text())
     l2_files = sorted(str(p) for p in (run_root / "L2").glob("*_l2.fits"))

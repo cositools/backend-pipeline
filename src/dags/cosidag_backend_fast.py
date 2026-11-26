@@ -19,29 +19,28 @@ from pipeline.fastp_handoff import create_ged_localization_tasks
 
 
 def build_custom(dag):
-    
     container_image = Variable.get(
         "backend_pipeline_image",
         default_var=os.getenv("BACKEND_PIPELINE_IMAGE", "backend-pipeline:latest"),
     )
-    
+
     host_workspace_dir = os.getenv("COSI_WORKSPACE", "/Users/wing/SSL/COSI")
     container_data_dir = os.getenv("COSI_DATA_DIR", "/srv/cosi-sdc/data")
     host_data_dir = os.getenv("COSI_HOST_DATA_ROOT", f"{host_workspace_dir}/COSI-SDC/data")
-    
+
     nuclearizer_templates_dir = f"{container_data_dir}/config/backend/template"
-    
+
     saa_intervals_path = os.getenv(
         "COSI_SAA_INTERVALS_FILE",
         f"{container_data_dir}/config/backend/inputs/cosi_view_intervals.csv",
     )
-    
+
     trigger_products_dir = os.getenv(
         "COSI_TRIGGER_PRODUCT_ROOT", f"{container_data_dir}/products/trigger",
     )
-    
+
     generated_configs_dir = f"{container_data_dir}/config/backend/generated"
-    
+
     task_options = {
         "priority_weight": 100,
         "retries": 3,
@@ -88,7 +87,7 @@ def build_custom(dag):
         dag=dag,
         **task_options,
     )
-    
+
     attitude = ExternalPythonOperator(
         task_id="att_generate",
         python=sdc_python_path,
@@ -123,7 +122,7 @@ def build_custom(dag):
         dag=dag,
         **task_options,
     )
-    
+
     nuclearizer = DockerOperator(
         task_id="nuclearizer_l0_to_l2",
         image=container_image,
@@ -160,7 +159,7 @@ def build_custom(dag):
         dag=dag,
         **task_options,
     )
-    
+
     catalog = ExternalPythonOperator(
         task_id="catfile_generate",
         python=sdc_python_path,

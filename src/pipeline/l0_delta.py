@@ -2,7 +2,6 @@
 # File    : l0_delta.py
 # Author  : WingYeung Ma
 # Version : 2026-11-25 - Initial version.
-# Notes   : 
 #############################################################################
 
 from __future__ import annotations
@@ -14,12 +13,12 @@ from pathlib import Path
 
 from pipeline.burst_alert import gps_to_unix
 
-L0_HEADER = struct.Struct(">IHHIII")  
+L0_HEADER = struct.Struct(">IHHIII")
 COSI_IDENTIFIER = 0x434F5349
 CRC_POLYNOMIAL = 0x1021
 CRC_INITIAL = 0xFFFF
 VERSION_PATTERN = re.compile(r"^(?P<stem>.+)_v(?P<version>\d{2})\.dat$", re.IGNORECASE)
- 
+
 DEFAULT_MAX_GAP_S = 60
 
 
@@ -27,11 +26,11 @@ DEFAULT_MAX_GAP_S = 60
 class L0File:
     spacecraft_id: int
     apid: int
-    packets: list = field(default_factory=list) 
+    packets: list = field(default_factory=list)
     utc_offset: int = 0
 
 
-def crc_ccitt(data: bytes) -> int:  
+def crc_ccitt(data: bytes) -> int:
     crc = CRC_INITIAL
     for byte in data:
         crc ^= byte << 8
@@ -44,7 +43,7 @@ def crc_ccitt(data: bytes) -> int:
     return crc
 
 
-def read_l0(path: str | Path) -> L0File: 
+def read_l0(path: str | Path) -> L0File:
     path = Path(path)
     data = path.read_bytes()
     if len(data) < L0_HEADER.size + 2:
@@ -60,7 +59,7 @@ def read_l0(path: str | Path) -> L0File:
     packets_end = len(data) - 2
     while packet_offset < packets_end:
         if packet_offset + 6 > packets_end:
-            raise ValueError(f"{path.name}: truncated CCSDS header at byte {packet_offset}") 
+            raise ValueError(f"{path.name}: truncated CCSDS header at byte {packet_offset}")
         packet_length = 6 + struct.unpack_from(">H", data, packet_offset + 4)[0] + 1
         if packet_offset + packet_length > packets_end:
             raise ValueError(f"{path.name}: truncated CCSDS packet at byte {packet_offset}")
@@ -74,11 +73,11 @@ def read_l0(path: str | Path) -> L0File:
     return L0File(spacecraft_id, apid, packets, utc_offset)
 
 
-def packet_seconds(packet: bytes) -> int: 
+def packet_seconds(packet: bytes) -> int:
     return struct.unpack_from(">I", packet, 6)[0]
 
 
-def packet_key(packet: bytes) -> tuple[int, int]: 
+def packet_key(packet: bytes) -> tuple[int, int]:
     return packet_seconds(packet), struct.unpack_from(">H", packet, 2)[0] & 0x3FFF
 
 
@@ -88,7 +87,7 @@ def write_l0(
     apid: int,
     packets: list,
     utc_offset: int,
-) -> Path: 
+) -> Path:
     if not packets:
         raise ValueError("an L0 file needs at least one packet")
     path = Path(path)
@@ -106,7 +105,7 @@ def write_l0(
     return path
 
 
-def previous_version(path: str | Path) -> Path | None:  
+def previous_version(path: str | Path) -> Path | None:
     path = Path(path)
     match = VERSION_PATTERN.match(path.name)
     if not match:
@@ -126,7 +125,7 @@ def previous_version(path: str | Path) -> Path | None:
     return previous_path
 
 
-def time_ranges(packets: list, max_gap_s: float = DEFAULT_MAX_GAP_S) -> list[tuple[int, int]]: 
+def time_ranges(packets: list, max_gap_s: float = DEFAULT_MAX_GAP_S) -> list[tuple[int, int]]:
     ranges = []
     for seconds in sorted(packet_seconds(packet) for packet in packets):
         if ranges and seconds - ranges[-1][1] <= max_gap_s:
@@ -136,7 +135,7 @@ def time_ranges(packets: list, max_gap_s: float = DEFAULT_MAX_GAP_S) -> list[tup
     return [(start, stop) for start, stop in ranges]
 
 
-def new_packets(new_l0: L0File, previous_l0: L0File | None) -> tuple[list, dict]: 
+def new_packets(new_l0: L0File, previous_l0: L0File | None) -> tuple[list, dict]:
     previous_packets_by_key = {}
     if previous_l0 is not None:
         previous_packets_by_key = {packet_key(packet): packet for packet in previous_l0.packets}
@@ -165,7 +164,7 @@ def make_delta(
     output_dir: str | Path,
     previous_file: str | Path | None = None,
     max_gap_s: float = DEFAULT_MAX_GAP_S,
-) -> dict: 
+) -> dict:
     new_file = Path(new_file)
     if previous_file is None:
         previous_file = previous_version(new_file)

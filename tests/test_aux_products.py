@@ -2,7 +2,7 @@
 # File    : test_aux_products.py
 # Author  : WingYeung Ma
 # Version : 2026-08-11 - Initial version.
-# Notes   : Tests auxiliary bundle tasks (attitude skip logic, joblog,
+# Notes   : Tests auxiliary bundle tasks (attitude failures, joblog,
 #           catalog). Requires auxiliary + astropy (COSI-SDC shared
 #           venv provides both).
 #############################################################################

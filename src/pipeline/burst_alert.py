@@ -16,7 +16,7 @@ from pathlib import Path
 from pipeline.nuclearizer_run import TRANSIENT_FILENAME, parse_l0_filename, work_root
 
 GPS_EPOCH_UNIX = 315964800
-GPS_MINUS_UTC_S = 18            
+GPS_MINUS_UTC_S = 18
 L0_HEADER = struct.Struct(">IHHIII")
 COSI_IDENTIFIER = 0x434F5349
 SUBSEC_40MHZ = 40_000_000
@@ -24,8 +24,8 @@ SUBSEC_4MHZ = 4_000_000
 TRUNC_TICK_S = 1 / SUBSEC_4MHZ
 # 0x0DA: 8-byte secondary header, then trigger seconds
 TRIGGER_TIME = struct.Struct(">IIII")
-LIVE_TIME_STEP_S = 0.05           
-LIVE_TIME_COUNTER_BITS = 20  
+LIVE_TIME_STEP_S = 0.05
+LIVE_TIME_COUNTER_BITS = 20
 HK_PRE_T0_S = 10.0
 WINDOW_FILE = "alert_window.json"
 
@@ -50,6 +50,11 @@ def _packets(path: Path):
         offset = packet_end
 
 
+def _alert_stem(path: Path) -> str:
+    return re.sub(r"_apid0x[0-9a-f]{3}_v\d{2}\.dat$", "", path.name.lower())
+
+
+
 def find_alert_file(l0_file: str | Path, apid: int) -> Path | None:
     path = Path(l0_file)
     alert_stem = _alert_stem(path)
@@ -60,7 +65,11 @@ def find_alert_file(l0_file: str | Path, apid: int) -> Path | None:
         if match is None or _alert_stem(candidate) != alert_stem:
             continue
         version = int(match["version"])
-        if int(match["apid"], 16) == apid and version > newest_version and candidate.is_file():
+        if (
+            int(match["apid"], 16) == apid
+            and version > newest_version
+            and candidate.is_file()
+        ):
             newest_file = candidate
             newest_version = version
     return newest_file
@@ -101,7 +110,6 @@ def trigger_time_gps(path: Path) -> float:
 
 
 def compton_event_times_gps(path: Path) -> tuple[float, float, int]:
-
     first = None
     last = None
     count = 0
@@ -112,10 +120,10 @@ def compton_event_times_gps(path: Path) -> tuple[float, float, int]:
         while cursor + 7 <= len(payload):
             truncated_time, hit_status, event_type = struct.unpack_from(">IHB", payload, cursor)
             if truncated_time == 0 and hit_status == 0 and event_type == 0:
-                break   
+                break
             if event_type > 0x0F:
-                break  
-            
+                break
+
             seconds10 = truncated_time >> 22
             ticks = truncated_time & 0x3FFFFF
             seconds = packet_seconds - ((packet_seconds - seconds10) & 0x3FF)
@@ -137,11 +145,11 @@ def compton_event_times_gps(path: Path) -> tuple[float, float, int]:
 
 
 def fee_live_times(path: str | Path) -> list[tuple[float, int]]:
-    
+
     path = Path(path)
     samples = []
     for packet_number, packet in enumerate(_packets(path)):
-        body = packet[14:]  
+        body = packet[14:]
         if len(body) < 8 or (len(body) - 8) % 3:
             raise ValueError(
                 f"{path.name}: packet {packet_number} is {len(body)} bytes after the headers; "
@@ -162,10 +170,6 @@ def fee_live_times(path: str | Path) -> list[tuple[float, int]]:
     if not samples:
         raise ValueError(f"{path.name}: no 0x0DB live times")
     return samples
-
-
-def _alert_stem(path: Path) -> str:
-    return re.sub(r"_apid0x[0-9a-f]{3}_v\d{2}\.dat$", "", path.name.lower())
 
 
 def trigger_id(trigger_time_unix: float) -> str:

@@ -1,0 +1,7 @@
+# requirements_sdc.txt
+# Interpreter for the backend FITS writers (COSI-SDC auxiliary: attitude, background,
+# instrument housekeeping, catalog).  
+numpy==1.26.4
+astropy==7.2.4
+# instrument HK: reads the CTM workbook (COSI_FSW_014_CTM_HKP)
+openpyxl>=3.1,<4

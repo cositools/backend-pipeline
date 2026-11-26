@@ -1,7 +1,7 @@
 # backend-pipeline image — build & test patterns
 
-This dir defines the Docker image that wraps nuclearizer for cosiflow's
-`DockerOperator`. Use it via the `Makefile` targets
+This directory defines the Nuclearizer image and the SDC Python environment.
+Run the `Makefile` targets from this directory.
 
 ## Quick start
 
@@ -52,7 +52,7 @@ Changes apply to the next DAG run; no Airflow restart needed.
 ## Recipe — testing a feature branch end-to-end
 
 ```bash
-# 1. Build the WIP image (uses mwy-wing's wing/L0-Loader by default; edit Makefile's WIP_REPO/WIP_BRANCH if you want a different fork).
+# 1. Build the WIP image. Override WIP_REPO/WIP_BRANCH in the Makefile if needed.
 make image-wip
 
 # 2. Tell DAGs to use it
@@ -60,7 +60,6 @@ docker exec cosi_airflow_v2 airflow variables set backend_pipeline_image backend
 
 # 3. Trigger cosidag_hello in the UI — should pass the 5 smoke checks.
 
-# 4. Trigger cosidag_backend_daily — should run nuclearizer L0→L2 on a .bin in cosiflow/data/L0/, output .fits to cosiflow/data/L2/.
-
+# 4. Trigger cosidag_backend_daily with an assembled 0x0E2 .dat file in
+#    COSI_OBS_DIR. Products go under COSI_BACKEND_PRODUCT_ROOT/YYYYMMDD/.
 ```
-

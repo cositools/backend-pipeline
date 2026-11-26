@@ -2,7 +2,6 @@
 # File    : cosidag_backend_transient.py
 # Author  : WingYeung Ma
 # Version : 2026-11-25 - Initial version.
-# Notes   :  
 #############################################################################
 
 
@@ -26,7 +25,7 @@ from pipeline.nuclearizer_run import prepare_nuclearizer_run
 from pipeline.full_pass import prepare_pass, write_comprehensive_handoff
 from pipeline.aux_products import run_auxiliary_writer
 
- 
+
 L0_INPUT_PATTERN = (
     r"COSI_L0_obs_\d{4}_\d{3}_apid0x0[Ee]2_v\d{2}\.dat"
 )
@@ -62,8 +61,8 @@ def build_custom(dag):
         os.getenv("COSI_HOST_DATA_ROOT")
         or os.getenv("HOST_DATA_PATH")
         or f"{host_workspace_dir}/COSI-SDC/data"
-    ) 
-    
+    )
+
     nuclearizer_templates_dir = f"{container_data_dir}/config/backend/template"
     saa_intervals_path = os.getenv(
         "COSI_SAA_INTERVALS_FILE",
@@ -139,11 +138,11 @@ def build_custom(dag):
         op_kwargs={"run_root": pass_run_dir},
         dag=dag,
     )
- 
+
     pass_complete = EmptyOperator(task_id="pass_complete", trigger_rule="none_failed", dag=dag)
 
     pass_delta >> prepare_nuclearizer_config >> run_nuclearizer >> write_handoff
- 
+
     burst_hk = ExternalPythonOperator(
         task_id="burst_hk",
         python=sdc_python_path,
@@ -180,7 +179,7 @@ with COSIDAG(
     monitoring_folders=[os.getenv("COSI_OBS_DIR", "/srv/cosi-sdc/data/l0/obs")],
     policy="file-driven",
     only_basename=f"regex:{L0_INPUT_PATTERN}",
-    file_patterns={"l0_file": f"regex:{L0_INPUT_PATTERN}"}, 
+    file_patterns={"l0_file": f"regex:{L0_INPUT_PATTERN}"},
     select_policy="first",
     idle_seconds=5,
     min_files=1,

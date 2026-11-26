@@ -44,7 +44,6 @@ def generate_attitude(
     ephemeris_path: str | Path | None = None,
     trigger_time_unix: float | None = None,
 ) -> str:
-
     reference_info = parse_l0_filename(reference_l0_path)
     if reference_info.product != "transient":
         raise ValueError("attitude generation only applies to transient-alert runs")
@@ -88,7 +87,8 @@ def generate_attitude(
     return str(attitude_fits_path)
 
 
-BKG_MAX_BINS = 500_000     
+BKG_MAX_BINS = 500_000
+
 
 def generate_bkg(
     l0_file: str | Path,
@@ -129,7 +129,6 @@ def generate_instr_hk(
     ctm_file: str | Path | None = None,
     strip_map: str | Path | None = None,
 ) -> str:
-    
     l0_info = parse_l0_filename(l0_file)
     if l0_info.product != "observation":
         raise ValueError("instr_hk is a daily-bundle file; transient runs do not produce it")
@@ -137,7 +136,7 @@ def generate_instr_hk(
     input_dir = input_dir or os.getenv("COSI_HK_INPUT_DIR", "") or l0_info.path.parent
     ctm_file = ctm_file or os.getenv("COSI_HK_CTM_FILE", "")
     strip_map = strip_map or os.getenv("COSI_HK_STRIP_MAP", "")
-    
+
     if not (ctm_file and strip_map):
         raise ValueError("HK conversion inputs not configured (COSI_HK_CTM_FILE, COSI_HK_STRIP_MAP)")
     for path in (ctm_file, strip_map):

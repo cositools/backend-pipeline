@@ -22,14 +22,13 @@ configured `L0_to_L2.cfg` template.
 
 ## DAG tiers
 
-COSI data reach the SDOC as three data sets, one backend DAG each
+COSI data reach the SDOC as three data sets, with one backend DAG for each.
 
 | Data set | ICD stream / archive dir | Downlink | Backend DAG | Hands L2 to | Latency |
 | --- | --- | --- | --- | --- | --- |
 | Burst | on-board GRB trigger, `trigger/YYYY_MM/YYMMDDXXX/` | TDRSS alert packets (APIDs 0x0DA-0x0DE) | `cosidag_backend_fast` | Fast Transient Pipeline (`cosidag_GeD_prepared`) | ~1 hour |
 | Full pass | transient (<12 hr), `transient/YYYY_MM/YYMMDDXXX{t,u}/` | each high-rate Malindi/Singapore pass (~7 per day) | `cosidag_backend_transient` | Comprehensive Transient Pipeline | hours to days |
 | Daily | daily observation, `obs/` | all passes of a UTC day | `cosidag_backend_daily` | none (archive bundle) | ~2 weeks, delivered weekly |
-
 
 ## APID routing
 
@@ -43,14 +42,13 @@ COSI data reach the SDOC as three data sets, one backend DAG each
 The Nuclearizer L0 loader accepts APIDs `0x0DD`, `0x0E2`, and `0x0E3`, which
 share the science-event packet format defined by `COSI_FSW_010`.
 
-The file-driven DAG automatically triggers for transient `0x0DD` and normal
-primary-science `0x0E2` files.
 
 ## Basic L0-to-L2 run
 
 `cosidag_backend_daily` always runs `prepare_nuclearizer_run` → `nuclearizer_l0_to_l2`
-and, independently of Nuclearizer, `instr_hk_generate` (instrument housekeeping). 
-Every branch ends in `bundle_complete`. Missing housekeeping inputs or incomplete products fail the run.
+and, independently of Nuclearizer, `instr_hk_generate` (instrument housekeeping).
+Every branch ends in `bundle_complete`. Missing housekeeping inputs or incomplete
+products fail the run.
 
 ## Runtime paths
 
@@ -60,9 +58,11 @@ The Airflow service requires:
 |---|---|
 | `COSI_DATA_DIR` | `/srv/cosi-sdc/data` |
 | `COSI_HOST_DATA_ROOT` | `${COSI_WORKSPACE}/COSI-SDC/data` |
-| `COSI_TRANSIENT_DIR` | `${COSI_DATA_DIR}/l0/transient` |
+| `COSI_TRANSIENT_DIR` | `/srv/cosi-sdc/data/l0/transient` |
+| `COSI_OBS_DIR` | `/srv/cosi-sdc/data/l0/obs` |
 | `COSI_BACKEND_PRODUCT_ROOT` | `${COSI_DATA_DIR}/products/ged` |
-
+| `COSI_TRIGGER_PRODUCT_ROOT` | `${COSI_DATA_DIR}/products/trigger` |
+| `COSI_PASS_PRODUCT_ROOT` | `${COSI_DATA_DIR}/products/pass` |
 
 ```text
 config/backend/template/YYYYMMDD/L0_to_L2.cfg
@@ -71,19 +71,22 @@ config/backend/generated/YYYYMMDD/<L0 filename stem>_nuclearizer.cfg
 config/backend/generated/YYYYMMDD/<L0 filename stem>_pass_nuclearizer.cfg
 ```
 
-
 ## Layout
 
 ```text
 backend-pipeline/
-├── env/
-│   ├── Dockerfile
-│   ├── install-megalib.sh
-│   └── entrypoint.sh
+├── env/                         # Image builds and Python environment
 ├── src/
-│   ├── dags/cosidag_backend_daily.py
-│   └── pipeline/nuclearizer_run.py
-├── tests/test_nuclearizer_run.py
+│   ├── dags/                     # Daily, fast, full-pass, and smoke-test DAGs
+│   └── pipeline/
+│       ├── daily_tasks.py        # Shared daily and legacy DAG tasks
+│       ├── nuclearizer_run.py    # L0 naming and Nuclearizer configs
+│       ├── burst_alert.py        # Alert siblings, timing, and burst windows
+│       ├── aux_products.py       # Attitude, housekeeping, catalog, and joblog
+│       ├── fastp_handoff.py      # GeD input preparation and FasTP trigger
+│       ├── full_pass.py          # Pass summaries and comprehensive handoff
+│       └── l0_delta.py           # New packets between L0 versions
+├── tests/
 └── README.md
 ```
 
@@ -136,12 +139,12 @@ The Airflow process needs:
 | `EXTERNAL_PYTHON_COSIPY` | Absolute path to the COSIpy scientific interpreter |
 | `COSI_SDC_ROOT` | Import root containing `Scripts/prepare_ged.py` |
 | `FAST_GRB_LIB_DIR` | Directory containing FasTP `ged_functions.py` |
-| `COSI_TRANSIENT_GED_INPUTS` | Absolute path to the burst GeD station settings (required for bursts) |
+| `COSI_TRANSIENT_GED_INPUTS` | Optional station settings YAML; settings can also come from `dag_run.conf["ged"]` |
 
-Derived products live beside the L2 directory:
+Burst preparation products live under the trigger's work directory:
 
 ```text
-<bundle>/fast_ged/backend__<parent-run-hash>/prepared_<attempt>/
+<trigger>/work/fast_ged/backend__<parent-run-hash>/prepared_<attempt>/
     events_all.fits
     events_window.fits
     orientation.fits
