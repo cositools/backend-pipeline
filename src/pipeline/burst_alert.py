@@ -13,7 +13,7 @@ import struct
 from datetime import datetime, timezone
 from pathlib import Path
 
-from pipeline.nuclearizer_run import parse_l0_filename, work_root
+from pipeline.nuclearizer_run import TRANSIENT_FILENAME, parse_l0_filename, work_root
 
 GPS_EPOCH_UNIX = 315964800
 GPS_MINUS_UTC_S = 18            
@@ -52,11 +52,42 @@ def _packets(path: Path):
 
 def find_alert_file(l0_file: str | Path, apid: int) -> Path | None:
     path = Path(l0_file)
-    wanted = re.sub(r"apid0x[0-9A-Fa-f]{3}", f"apid0x{apid:03X}", path.name).lower()
+    alert_stem = _alert_stem(path)
+    newest_file = None
+    newest_version = -1
     for candidate in path.parent.iterdir():
-        if candidate.name.lower() == wanted:
-            return candidate
-    return None
+        match = TRANSIENT_FILENAME.fullmatch(candidate.name)
+        if match is None or _alert_stem(candidate) != alert_stem:
+            continue
+        version = int(match["version"])
+        if int(match["apid"], 16) == apid and version > newest_version and candidate.is_file():
+            newest_file = candidate
+            newest_version = version
+    return newest_file
+
+
+def check_sibling_files(trigger_l0_path: str | Path, ti) -> bool:
+    trigger_l0_path = Path(trigger_l0_path)
+    info = parse_l0_filename(trigger_l0_path)
+    if info.product != "transient" or info.apid != 0x0DA:
+        raise ValueError(f"not a transient trigger file: {trigger_l0_path}")
+
+    files = {"trigger_file": str(trigger_l0_path)}
+    for key, apid in {
+        "livetime_file": 0x0DB,
+        "attitude_file": 0x0DC,
+        "events_file": 0x0DD,
+        "acs_file": 0x0DE,
+    }.items():
+        path = find_alert_file(trigger_l0_path, apid)
+        if path is None:
+            print(f"Waiting for {key} for {trigger_l0_path.name}")
+            return False
+        files[key] = str(path)
+
+    for key, path in files.items():
+        ti.xcom_push(key=key, value=path)
+    return True
 
 
 def trigger_time_gps(path: Path) -> float:
@@ -194,7 +225,11 @@ def prepare_burst_window(
             l0_file = alert_files["events_file"]
     events_file = Path(l0_file)
     first, last, count = compton_event_times_gps(events_file)
-    t0, source = alert_t0_gps(events_file, first_event_gps=first)
+    trigger_file = alert_files.get("trigger_file") if alert_files else None
+    if trigger_file:
+        t0, source = trigger_time_gps(Path(trigger_file)), "0x0DA"
+    else:
+        t0, source = alert_t0_gps(events_file, first_event_gps=first)
     window = {
         "trigger_time": gps_to_unix(t0),
         "tstart": gps_to_unix(min(t0, first)),
@@ -205,7 +240,7 @@ def prepare_burst_window(
     if not output_root:
         return window
 
-    folder = work_root(parse_l0_filename(events_file), output_root)
+    folder = work_root(parse_l0_filename(trigger_file or events_file), output_root)
     folder.mkdir(parents=True, exist_ok=True)
     window_file = folder / WINDOW_FILE
     if window_file.exists():

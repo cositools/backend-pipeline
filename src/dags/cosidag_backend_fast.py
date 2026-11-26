@@ -7,11 +7,12 @@ sys.path.append("/home/gamma/airflow/modules")
 sys.path.append(str(Path(__file__).resolve().parent.parent))
 
 from airflow.models import Variable
+from airflow.sensors.python import PythonSensor
 from airflow.operators.python import ExternalPythonOperator, PythonOperator
 from airflow.providers.docker.operators.docker import DockerOperator
 from cosidag import COSIDAG
 from docker.types import Mount
-from pipeline.burst_alert import prepare_burst_window
+from pipeline.burst_alert import check_sibling_files, prepare_burst_window
 from pipeline.aux_products import render_joblog, run_auxiliary_writer
 from pipeline.nuclearizer_run import prepare_nuclearizer_run
 from pipeline.fastp_handoff import create_ged_localization_tasks
@@ -47,9 +48,9 @@ def build_custom(dag):
         "retry_delay": timedelta(minutes=2),
     }
 
-    # Paths selected by resolve_inputs, filled in by Airflow when the tasks run.
-    events_l0_path = "{{ ti.xcom_pull(task_ids='resolve_inputs', key='events_file') }}"
-    attitude_l0_path = "{{ ti.xcom_pull(task_ids='resolve_inputs', key='attitude_file') }}"
+    trigger_l0_path = "{{ ti.xcom_pull(task_ids='resolve_inputs', key='trigger_file') }}"
+    events_l0_path = "{{ ti.xcom_pull(task_ids='check_sibling_files', key='events_file') }}"
+    attitude_l0_path = "{{ ti.xcom_pull(task_ids='check_sibling_files', key='attitude_file') }}"
 
     sdc_python_path = os.getenv("EXTERNAL_PYTHON_SDC", "/home/gamma/envs/sdc/bin/python")
     pipeline_source_dir = str(Path(__file__).resolve().parent.parent)
@@ -60,17 +61,28 @@ def build_custom(dag):
         "COSI_ATT_L0_FILE": os.getenv("COSI_ATT_L0_FILE", ""),
     }
 
+    sibling_files = PythonSensor(
+        task_id="check_sibling_files",
+        python_callable=check_sibling_files,
+        op_kwargs={"trigger_l0_path": trigger_l0_path},
+        poke_interval=5,
+        timeout=600,
+        mode="reschedule",
+        dag=dag,
+        **task_options,
+    )
+
     burst_window = PythonOperator(
         task_id="prepare_burst_window",
         python_callable=prepare_burst_window,
         op_kwargs={
             "output_root": trigger_products_dir,
             "alert_files": {
-                "trigger_file": "{{ ti.xcom_pull(task_ids='resolve_inputs', key='trigger_file') }}",
-                "livetime_file": "{{ ti.xcom_pull(task_ids='resolve_inputs', key='livetime_file') }}",
+                "trigger_file": trigger_l0_path,
+                "livetime_file": "{{ ti.xcom_pull(task_ids='check_sibling_files', key='livetime_file') }}",
                 "attitude_file": attitude_l0_path,
                 "events_file": events_l0_path,
-                "acs_file": "{{ ti.xcom_pull(task_ids='resolve_inputs', key='acs_file') }}",
+                "acs_file": "{{ ti.xcom_pull(task_ids='check_sibling_files', key='acs_file') }}",
             },
         },
         dag=dag,
@@ -85,7 +97,7 @@ def build_custom(dag):
         op_kwargs={
             "function_name": "generate_attitude",
             "kwargs": {
-                "reference_l0_path": events_l0_path,
+                "reference_l0_path": trigger_l0_path,
                 "attitude_l0_path": attitude_l0_path,
                 "output_root": trigger_products_dir,
                 "trigger_time_unix": "{{ ti.xcom_pull(task_ids='prepare_burst_window')['trigger_time'] }}",
@@ -102,6 +114,7 @@ def build_custom(dag):
         python_callable=prepare_nuclearizer_run,
         op_kwargs={
             "l0_file": events_l0_path,
+            "trigger_l0_path": trigger_l0_path,
             "template_config": nuclearizer_templates_dir,
             "saa_file": saa_intervals_path,
             "output_root": trigger_products_dir,
@@ -142,7 +155,7 @@ def build_custom(dag):
     joblog = PythonOperator(
         task_id="joblog_render",
         python_callable=render_joblog,
-        op_kwargs={"l0_file": events_l0_path, "output_root": trigger_products_dir},
+        op_kwargs={"l0_file": trigger_l0_path, "output_root": trigger_products_dir},
         trigger_rule="all_done",
         dag=dag,
         **task_options,
@@ -155,7 +168,7 @@ def build_custom(dag):
         expect_airflow=False,
         op_kwargs={
             "function_name": "generate_catfile",
-            "kwargs": {"l0_file": events_l0_path, "output_root": trigger_products_dir},
+            "kwargs": {"l0_file": trigger_l0_path, "output_root": trigger_products_dir},
             "pipeline_root": pipeline_source_dir,
             "environment": sdc_environment,
         },
@@ -164,7 +177,8 @@ def build_custom(dag):
         **task_options,
     )
 
-    burst_window >> attitude
+    sibling_files >> burst_window >> attitude
+    burst_window >> prepare_run
     prepare_run >> nuclearizer
     [nuclearizer, attitude, localization] >> joblog
     [nuclearizer, attitude, joblog, localization] >> catalog
@@ -180,10 +194,6 @@ with COSIDAG(
     only_basename=r"regex:COSI_L0_transient_alert[1-9]\d*_\d{4}_\d{3}_apid0x0[Dd][Aa]_v\d{2}\.dat",
     file_patterns={
         "trigger_file": r"regex:COSI_L0_transient_alert[1-9]\d*_\d{4}_\d{3}_apid0x0[Dd][Aa]_v\d{2}\.dat",
-        "livetime_file": r"regex:COSI_L0_transient_alert[1-9]\d*_\d{4}_\d{3}_apid0x0[Dd][Bb]_v\d{2}\.dat",
-        "attitude_file": r"regex:COSI_L0_transient_alert[1-9]\d*_\d{4}_\d{3}_apid0x0[Dd][Cc]_v\d{2}\.dat",
-        "events_file": r"regex:COSI_L0_transient_alert[1-9]\d*_\d{4}_\d{3}_apid0x0[Dd][Dd]_v\d{2}\.dat",
-        "acs_file": r"regex:COSI_L0_transient_alert[1-9]\d*_\d{4}_\d{3}_apid0x0[Dd][Ee]_v\d{2}\.dat",
     },
     select_policy="latest_mtime",
     input_timeout_seconds=600,

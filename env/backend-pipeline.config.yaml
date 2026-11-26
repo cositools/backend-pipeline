@@ -1,0 +1,23 @@
+# backend-pipeline.config.yaml
+# COSIflow module configuration, read by cosiflow/env/hot_load_module.sh
+#
+#   ./hot_load_module.sh <backend-pipeline dir> install    # links DAGs/pipeline, creates the sdc env
+#   ./hot_load_module.sh <backend-pipeline dir> update     # recreates the sdc env
+#
+# The Nuclearizer image (env/Dockerfile) is built separately with env/Makefile
+install_mode: environment
+
+paths:
+  dags: src/dags
+  pipeline: src/pipeline
+  images: env
+
+environments:
+  sdc:
+    requirements: env/requirements_sdc.txt
+    venv_path: /home/gamma/envs/sdc
+    enabled: true
+    description: "COSI-SDC FITS writers (astropy, openpyxl, fitsio)"
+    python_version: "3.12"
+
+default_environment: sdc

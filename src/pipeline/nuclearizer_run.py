@@ -153,6 +153,7 @@ def prepare_nuclearizer_run(
     generated_config_root: str | Path,
     split_number: int = 0,
     run_root: str | Path | None = None,
+    trigger_l0_path: str | Path | None = None,
 ) -> str:
     l0_info = parse_l0_filename(l0_file)
     if l0_info.apid not in NUCLEARIZER_APIDS:
@@ -179,9 +180,17 @@ def prepare_nuclearizer_run(
 
     if l0_info.product == "transient" and not run_root:
         # Burst FITS go in current/ and TRA goes in work/.
-        sequence = sequence_id(l0_info)
-        l1a_dir = l1b_dir = l2_dir = bundle_root(l0_info, output_root)
-        tra_dir = work_root(l0_info, output_root)
+        reference_info = l0_info
+        if trigger_l0_path is not None:
+            from pipeline.burst_alert import check_same_alert
+
+            reference_info = parse_l0_filename(trigger_l0_path)
+            if reference_info.apid != 0x0DA or reference_info.product != "transient":
+                raise ValueError(f"not a transient trigger file: {trigger_l0_path}")
+            check_same_alert({"events_file": l0_info.path, "trigger_file": reference_info.path})
+        sequence = sequence_id(reference_info)
+        l1a_dir = l1b_dir = l2_dir = bundle_root(reference_info, output_root)
+        tra_dir = work_root(reference_info, output_root)
         fits_filenames = {
             level: nuclearizer_product_name(sequence, level, product="transient")
             for level in ("l1a", "l1b", "l2")

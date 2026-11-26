@@ -37,36 +37,24 @@ def test_backend_claims_only_primary_science():
     assert ast.literal_eval(kw["auto_retrig"]) is True
 
 
-def test_fast_claims_one_file_per_alert_and_waits_for_the_whole_set():
+def test_fast_claims_only_trigger_and_resolves_siblings_in_a_sensor():
     _, tree = module_strings("cosidag_backend_fast.py")
     kw = cosidag_kwargs(tree)
     claim_pattern = ast.literal_eval(kw["only_basename"]).removeprefix("regex:")
     patterns = ast.literal_eval(kw["file_patterns"])
     name = "COSI_L0_transient_alert5_2027_250_apid0x0{}_v01.dat"
- 
+
     assert re.fullmatch(claim_pattern, name.format("DA"))
     for apid in ("DB", "DC", "DD", "DE"):
         assert not re.fullmatch(claim_pattern, name.format(apid))
- 
-    expected = {
-        "trigger_file": "DA",
-        "livetime_file": "DB",
-        "attitude_file": "DC",
-        "events_file": "DD",
-        "acs_file": "DE",
-    }
-    assert patterns.keys() == expected.keys()
-    for key, apid in expected.items():
-        pattern = patterns[key].removeprefix("regex:")
-        assert re.fullmatch(pattern, name.format(apid)), key
-        assert re.fullmatch(pattern, name.format(apid.lower())), key
-        for other in expected.values():
-            if other != apid:
-                assert not re.fullmatch(pattern, name.format(other)), key
-        assert not re.fullmatch(pattern, name.format("DF")), key
-        assert not re.fullmatch(pattern, name.format(apid) + ".part"), key
+    assert patterns == {"trigger_file": f"regex:{claim_pattern}"}
 
-    assert ast.literal_eval(kw["input_timeout_seconds"]) == 600
+    sensor = next(n for n in ast.walk(tree) if isinstance(n, ast.Call)
+                  and getattr(n.func, "id", "") == "PythonSensor")
+    options = {k.arg: k.value for k in sensor.keywords}
+    assert ast.literal_eval(options["task_id"]) == "check_sibling_files"
+    assert ast.literal_eval(options["timeout"]) == 600
+    assert ast.literal_eval(options["mode"]) == "reschedule"
     assert ast.literal_eval(kw["auto_retrig"]) is True
 
 

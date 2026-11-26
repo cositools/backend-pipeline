@@ -48,6 +48,7 @@ def test_pass_writes_delta_summary_and_handoff(tmp_path):
     assert options.findtext("./XmlTagMeasurementLoaderL0/FileName") == str(delta)
     l2 = run_root / "L2/cs20261027ged_00_l2.fits"
     assert options.findtext("./XmlTagSaverMeasurementsFITSL2/FileName") == str(l2)
+    l2.write_bytes(b"fits")
  
     handoff = json.loads(Path(full_pass.write_comprehensive_handoff(run_root)).read_text())
     assert handoff["pass_id"] == "20261027_v02"
