@@ -1,4 +1,11 @@
-# Burst window from a GRB alert's 0x0DA 
+#############################################################################
+# File    : test_burst_alert.py
+# Author  : WingYeung Ma
+# Version : 2026-11-18 - Initial version.
+# Notes   : Tests the burst window, trigger ID and live times from the alert
+#           L0 files.
+#############################################################################
+
 import struct
 import sys
 from pathlib import Path

@@ -2,8 +2,13 @@
 # File    : cosidag_backend_transient.py
 # Author  : WingYeung Ma
 # Version : 2026-11-25 - Initial version.
+# Notes   : Full-pass 0x0E2 file from the MOC -> delta L0 (packets new since
+#           the last version), Nuclearizer L2, Comprehensive handoff and burst HK.
 #############################################################################
 
+#############################################################################
+# Imports
+#############################################################################
 
 from datetime import datetime
 from pathlib import Path
@@ -26,10 +31,18 @@ from pipeline.full_pass import prepare_pass, write_comprehensive_handoff
 from pipeline.aux_products import run_auxiliary_writer
 
 
+#############################################################################
+# Globals
+#############################################################################
+
 L0_INPUT_PATTERN = (
     r"COSI_L0_obs_\d{4}_\d{3}_apid0x0[Ee]2_v\d{2}\.dat"
 )
 
+
+#############################################################################
+# Pass Delta Task
+#############################################################################
 
 def prepare_pass_delta(science_l0_path, pass_work_dir, products_dir, packet_gap_seconds):
     pass_summary = prepare_pass(
@@ -45,6 +58,10 @@ def prepare_pass_delta(science_l0_path, pass_work_dir, products_dir, packet_gap_
         raise AirflowSkipException(f"{pass_summary['pass_id']} adds no new packets")
     return pass_summary
 
+
+#############################################################################
+# Full-Pass Task Builder
+#############################################################################
 
 def build_custom(dag):
     container_image = Variable.get(
@@ -170,6 +187,10 @@ def build_custom(dag):
     else:
         write_handoff >> pass_complete
 
+
+#############################################################################
+# Full-Pass DAG
+#############################################################################
 
 with COSIDAG(
     dag_id="cosidag_backend_transient",

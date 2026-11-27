@@ -6,8 +6,16 @@
 #           cosidag_GeD_prepared.
 #############################################################################
 
+#############################################################################
+# Imports
+#############################################################################
+
 import os
 
+
+#############################################################################
+# GeD Input Preparation (runs in the cosipy env)
+#############################################################################
 
 def prepare_ged_inputs(
     nuclearizer_config_path,
@@ -75,6 +83,10 @@ def prepare_ged_inputs(
     validate_prepared_inputs(prepared_config_path)
     return {"config_path": str(prepared_config_path), "run_id": localization_run_id}
 
+
+#############################################################################
+# FasTP Handoff Tasks
+#############################################################################
 
 def create_ged_localization_tasks(
     dag,

@@ -6,15 +6,23 @@
 #           nuclearizer binary and its shared libraries.
 #############################################################################
 
+#############################################################################
+# Imports
+#############################################################################
+
 from datetime import datetime
 import sys
 
 sys.path.append("/home/gamma/airflow/modules")
 
 from cosidag import COSIDAG
-from airflow.providers.docker.operators.docker import DockerOperator 
+from airflow.providers.docker.operators.docker import DockerOperator
 from airflow.models import Variable
 
+
+#############################################################################
+# Smoke Test Script
+#############################################################################
 
 HEALTH_CHECK_SCRIPT = r"""
 set -e
@@ -83,6 +91,10 @@ echo "================================================="
 """
 
 
+#############################################################################
+# Smoke Test Task
+#############################################################################
+
 def build_custom(dag):
     # Single task: spawn backend-pipeline, run health checks, exit.
     container_image = Variable.get(
@@ -101,6 +113,10 @@ def build_custom(dag):
         dag=dag,
     )
 
+
+#############################################################################
+# Smoke Test DAG
+#############################################################################
 
 with COSIDAG(
     dag_id="cosidag_hello",

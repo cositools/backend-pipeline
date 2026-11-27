@@ -1,4 +1,11 @@
-# Burst HK succeeds only when all requested windows and products are complete.
+#############################################################################
+# File    : test_burst_hk.py
+# Author  : WingYeung Ma
+# Version : 2026-11-26 - Initial version.
+# Notes   : Burst HK succeeds only when all requested windows and products
+#           are complete.
+#############################################################################
+
 import json
 import sys
 from pathlib import Path

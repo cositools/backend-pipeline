@@ -1,3 +1,9 @@
+#############################################################################
+# File    : test_dag_file_patterns.py
+# Author  : WingYeung Ma
+# Version : 2026-11-26 - Initial version.
+# Notes   : Tests which L0 files each DAG claims.
+#############################################################################
 
 import ast
 import re

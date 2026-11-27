@@ -1,3 +1,10 @@
+#############################################################################
+# File    : test_full_pass.py
+# Author  : WingYeung Ma
+# Version : 2026-11-25 - Initial version.
+# Notes   : Tests a full pass from the delta L0 to the Comprehensive handoff.
+#############################################################################
+
 import json
 import struct
 import sys

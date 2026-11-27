@@ -5,6 +5,10 @@
 # Notes   : Reads the TDRSS alert L0 files (0x0DA-0x0DE) for the burst DAG.
 #############################################################################
 
+#############################################################################
+# Imports
+#############################################################################
+
 from __future__ import annotations
 
 import json
@@ -14,6 +18,11 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from pipeline.nuclearizer_run import TRANSIENT_FILENAME, parse_l0_filename, work_root
+
+
+#############################################################################
+# Globals
+#############################################################################
 
 GPS_EPOCH_UNIX = 315964800
 GPS_MINUS_UTC_S = 18
@@ -30,9 +39,17 @@ HK_PRE_T0_S = 10.0
 WINDOW_FILE = "alert_window.json"
 
 
+#############################################################################
+# Time Conversion
+#############################################################################
+
 def gps_to_unix(gps_seconds: float) -> float:
     return gps_seconds + GPS_EPOCH_UNIX - GPS_MINUS_UTC_S
 
+
+#############################################################################
+# L0 Packet Reading
+#############################################################################
 
 def _packets(path: Path):
     data = path.read_bytes()
@@ -50,9 +67,12 @@ def _packets(path: Path):
         offset = packet_end
 
 
+#############################################################################
+# Alert File Selection
+#############################################################################
+
 def _alert_stem(path: Path) -> str:
     return re.sub(r"_apid0x[0-9a-f]{3}_v\d{2}\.dat$", "", path.name.lower())
-
 
 
 def find_alert_file(l0_file: str | Path, apid: int) -> Path | None:
@@ -77,8 +97,8 @@ def find_alert_file(l0_file: str | Path, apid: int) -> Path | None:
 
 def check_sibling_files(trigger_l0_path: str | Path, ti) -> bool:
     trigger_l0_path = Path(trigger_l0_path)
-    info = parse_l0_filename(trigger_l0_path)
-    if info.product != "transient" or info.apid != 0x0DA:
+    trigger_info = parse_l0_filename(trigger_l0_path)
+    if trigger_info.product != "transient" or trigger_info.apid != 0x0DA:
         raise ValueError(f"not a transient trigger file: {trigger_l0_path}")
 
     files = {"trigger_file": str(trigger_l0_path)}
@@ -98,6 +118,10 @@ def check_sibling_files(trigger_l0_path: str | Path, ti) -> bool:
         ti.xcom_push(key=key, value=path)
     return True
 
+
+#############################################################################
+# Alert Packet Decoding
+#############################################################################
 
 def trigger_time_gps(path: Path) -> float:
     packet = next(_packets(path), None)
@@ -145,7 +169,6 @@ def compton_event_times_gps(path: Path) -> tuple[float, float, int]:
 
 
 def fee_live_times(path: str | Path) -> list[tuple[float, int]]:
-
     path = Path(path)
     samples = []
     for packet_number, packet in enumerate(_packets(path)):
@@ -171,6 +194,10 @@ def fee_live_times(path: str | Path) -> list[tuple[float, int]]:
         raise ValueError(f"{path.name}: no 0x0DB live times")
     return samples
 
+
+#############################################################################
+# Trigger ID and T0
+#############################################################################
 
 def trigger_id(trigger_time_unix: float) -> str:
     moment = datetime.fromtimestamp(trigger_time_unix, timezone.utc)
@@ -205,6 +232,10 @@ def alert_trigger_id(alert_file: str | Path) -> str:
     trigger_time, _ = alert_t0_gps(alert_file)
     return trigger_id(gps_to_unix(trigger_time))
 
+
+#############################################################################
+# Burst Window
+#############################################################################
 
 def check_same_alert(alert_files: dict) -> None:
     missing = sorted(key for key, path in alert_files.items() if not path)

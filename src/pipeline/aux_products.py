@@ -5,6 +5,10 @@
 # Notes   : Auxiliary bundle tasks (attitude, joblog, catalog)
 #############################################################################
 
+#############################################################################
+# Imports
+#############################################################################
+
 from __future__ import annotations
 
 import os
@@ -14,9 +18,18 @@ from pathlib import Path
 from pipeline.burst_alert import WINDOW_FILE, find_alert_file
 from pipeline.nuclearizer_run import bundle_root, parse_l0_filename, sequence_id
 
+
+#############################################################################
+# Globals
+#############################################################################
+
 COSI_SDC_ROOT_DEFAULT = "/home/gamma/airflow/modules_pool_sdc"
 BURST_HK_REPORT = "hk_report.json"
 
+
+#############################################################################
+# Auxiliary Import Path
+#############################################################################
 
 def _add_sdc_paths():
     # Add COSI-SDC and SSL's packet readers to the import path.
@@ -24,6 +37,10 @@ def _add_sdc_paths():
         if path and path not in sys.path:
             sys.path.insert(0, path)
 
+
+#############################################################################
+# External Python Runner (called by ExternalPythonOperator)
+#############################################################################
 
 def run_auxiliary_writer(function_name, kwargs, pipeline_root, environment):
     import os
@@ -36,6 +53,10 @@ def run_auxiliary_writer(function_name, kwargs, pipeline_root, environment):
 
     return getattr(aux_products, function_name)(**kwargs)
 
+
+#############################################################################
+# Attitude File (transient runs only, immediate generation)
+#############################################################################
 
 def generate_attitude(
     reference_l0_path: str | Path,
@@ -82,6 +103,10 @@ def generate_attitude(
     return str(attitude_fits_path)
 
 
+#############################################################################
+# Background Monitoring File (daily runs only; ICD Table 6.2c)
+#############################################################################
+
 BKG_MAX_BINS = 500_000
 
 
@@ -115,6 +140,10 @@ def generate_bkg(
     )
     return str(output_path)
 
+
+#############################################################################
+# Instrument HK File (configured C9 capture and CTM telemetry definitions)
+#############################################################################
 
 def generate_instr_hk(
     l0_file: str | Path,
@@ -161,6 +190,10 @@ def generate_instr_hk(
         raise RuntimeError(f"instr_hk wrote no files: {report}")
     return f"{written_count} HK files for {len(report)} days under {output_root}"
 
+
+#############################################################################
+# Burst HK Files (cut from the full-pass HK for each waiting burst)
+#############################################################################
 
 def generate_burst_hk(
     l0_file: str | Path,
@@ -243,6 +276,10 @@ def generate_burst_hk(
     return f"burst HK written for {', '.join(written_trigger_ids)}"
 
 
+#############################################################################
+# Joblog (rendered before the catalog so the catalog can list it)
+#############################################################################
+
 def render_joblog(
     l0_file: str | Path,
     output_root: str | Path,
@@ -282,6 +319,10 @@ def render_joblog(
     })
     return str(output_path)
 
+
+#############################################################################
+# Bundle Catalog (must run after every other writer)
+#############################################################################
 
 def generate_catfile(
     l0_file: str | Path,

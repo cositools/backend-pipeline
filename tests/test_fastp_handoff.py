@@ -1,3 +1,9 @@
+#############################################################################
+# File    : test_fastp_handoff.py
+# Author  : WingYeung Ma
+# Version : 2026-11-26 - Initial version.
+# Notes   : Tests the GeD settings merge for the FasTP handoff
+#############################################################################
 
 import hashlib
 from pathlib import Path

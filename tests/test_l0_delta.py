@@ -1,3 +1,10 @@
+#############################################################################
+# File    : test_l0_delta.py
+# Author  : WingYeung Ma
+# Version : 2026-11-25 - Initial version.
+# Notes   : Tests L0 read/write, the CRC and the delta between file versions.
+#############################################################################
+
 import os
 import struct
 import sys

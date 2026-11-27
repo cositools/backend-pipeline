@@ -2,7 +2,12 @@
 # File    : cosidag_backend_daily.py
 # Author  : WingYeung Ma
 # Version : 2026-07-23 - Initial version.
-# Notes   : Runs the file-driven Nuclearizer L0-to-L2 backend pipeline.
+# Notes   : Daily 0x0E2 observation file -> Nuclearizer L2, plus the daily
+#           HK, background, joblog and catalog files.
+#############################################################################
+
+#############################################################################
+# Imports
 #############################################################################
 
 from datetime import datetime
@@ -24,8 +29,16 @@ from pipeline.aux_products import render_joblog, run_auxiliary_writer
 from pipeline.nuclearizer_run import prepare_nuclearizer_run
 
 
+#############################################################################
+# Globals
+#############################################################################
+
 L0_INPUT_PATTERN = r"COSI_L0_obs_\d{4}_\d{3}_apid0x0[Ee]2_v\d{2}\.dat"
 
+
+#############################################################################
+# Daily Task Builder
+#############################################################################
 
 def build_custom(dag):
     container_image = Variable.get(
@@ -171,6 +184,10 @@ def build_custom(dag):
     [run_nuclearizer, bkg_generate, instr_hk_generate, joblog_render] >> catfile_generate
     catfile_generate >> bundle_complete
 
+
+#############################################################################
+# Daily DAG
+#############################################################################
 
 with COSIDAG(
     dag_id="cosidag_backend_daily",

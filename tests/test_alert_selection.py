@@ -1,3 +1,11 @@
+#############################################################################
+# File    : test_alert_selection.py
+# Author  : WingYeung Ma
+# Version : 2026-11-26 - Initial version.
+# Notes   : Tests that the burst DAG picks the right sibling files for the
+#           claimed 0x0DA trigger.
+#############################################################################
+
 import os
 from pathlib import Path
 import struct

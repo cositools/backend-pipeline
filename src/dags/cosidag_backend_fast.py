@@ -1,3 +1,15 @@
+#############################################################################
+# File    : cosidag_backend_fast.py
+# Author  : WingYeung Ma
+# Version : 2026-11-18 - Initial version.
+# Notes   : Burst alert from TDRSS (0x0DA-0x0DE) -> burst window, attitude,
+#           Nuclearizer L2, FasTP GeD handoff, joblog and catalog.
+#############################################################################
+
+#############################################################################
+# Imports
+#############################################################################
+
 from datetime import datetime, timedelta
 from pathlib import Path
 import os
@@ -17,6 +29,10 @@ from pipeline.aux_products import render_joblog, run_auxiliary_writer
 from pipeline.nuclearizer_run import prepare_nuclearizer_run
 from pipeline.fastp_handoff import create_ged_localization_tasks
 
+
+#############################################################################
+# Burst Task Builder
+#############################################################################
 
 def build_custom(dag):
     container_image = Variable.get(
@@ -182,6 +198,10 @@ def build_custom(dag):
     [nuclearizer, attitude, localization] >> joblog
     [nuclearizer, attitude, joblog, localization] >> catalog
 
+
+#############################################################################
+# Burst DAG
+#############################################################################
 
 with COSIDAG(
     dag_id="cosidag_backend_fast",

@@ -5,6 +5,9 @@
 # Notes   : Prepares file-driven Nuclearizer L0-to-L2 processing runs.
 #############################################################################
 
+#############################################################################
+# Imports
+#############################################################################
 
 from __future__ import annotations
 
@@ -16,10 +19,18 @@ from datetime import date, timedelta
 from pathlib import Path
 
 
+#############################################################################
+# APID Routing
+#############################################################################
+
 TRANSIENT_APIDS = frozenset(range(0x0DA, 0x0DF))
 OBSERVATION_APIDS = frozenset(range(0x0E0, 0x0E5))
 NUCLEARIZER_APIDS = frozenset({0x0DD, 0x0E2, 0x0E3})
 
+
+#############################################################################
+# L0 Filename Definitions
+#############################################################################
 
 OBSERVATION_FILENAME = re.compile(
     r"^COSI_L0_obs_(?P<year>\d{4})_(?P<day_of_year>\d{3})_"
@@ -31,6 +42,10 @@ TRANSIENT_FILENAME = re.compile(
     r"apid0x(?P<apid>[0-9A-Fa-f]{3})_v(?P<version>\d{2})\.dat$"
 )
 
+
+#############################################################################
+# L0 File Information
+#############################################################################
 
 @dataclass(frozen=True)
 class L0FileInfo:
@@ -45,6 +60,10 @@ class L0FileInfo:
     def observation_id(self) -> str:
         return self.observation_date.strftime("%Y%m%d")
 
+
+#############################################################################
+# L0 Filename Parsing
+#############################################################################
 
 def parse_l0_filename(file_path: str | Path) -> L0FileInfo:
     path = Path(file_path)
@@ -93,6 +112,10 @@ def parse_l0_filename(file_path: str | Path) -> L0FileInfo:
     )
 
 
+#############################################################################
+# Bundle Layout
+#############################################################################
+
 def sequence_id(info: L0FileInfo) -> str:
     # sequence ID: YYYYMMDD (daily) or the trigger ID YYMMDDXXX (burst).
     if info.product == "transient":
@@ -117,6 +140,10 @@ def work_root(info: L0FileInfo, output_root: str | Path) -> Path:
     return bundle_dir
 
 
+#############################################################################
+# Nuclearizer Product Naming
+#############################################################################
+
 def nuclearizer_product_name(
     observation_id: str,
     level: str,
@@ -133,6 +160,10 @@ def nuclearizer_product_name(
         return f"cs{observation_id}gct_{normalized_level}.fits"
     return f"cs{observation_id}ged_{split_number:02d}_{normalized_level}.fits"
 
+
+#############################################################################
+# Nuclearizer Configuration Rendering
+#############################################################################
 
 def _set_required_text(
     xml_root: ElementTree.Element,

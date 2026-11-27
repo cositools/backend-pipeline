@@ -2,6 +2,12 @@
 # File    : full_pass.py
 # Author  : WingYeung Ma
 # Version : 2026-11-25 - Initial version.
+# Notes   : Pass ID, delta L0 and summary for each full pass, and the handoff
+#           file for the Comprehensive pipeline.
+#############################################################################
+
+#############################################################################
+# Imports
 #############################################################################
 
 from __future__ import annotations
@@ -12,9 +18,18 @@ from pathlib import Path
 from pipeline.nuclearizer_run import parse_l0_filename
 from pipeline.l0_delta import DEFAULT_MAX_GAP_S, make_delta
 
+
+#############################################################################
+# Globals
+#############################################################################
+
 SUMMARY_NAME = "pass_summary.json"
 HANDOFF_NAME = "comprehensive_handoff.json"
 
+
+#############################################################################
+# Pass Naming
+#############################################################################
 
 def pass_id(l0_file: str | Path) -> str:
     l0_info = parse_l0_filename(l0_file)
@@ -25,6 +40,10 @@ def pass_run_root(l0_file: str | Path, output_root: str | Path) -> Path:
     l0_info = parse_l0_filename(l0_file)
     return Path(output_root) / l0_info.observation_id / f"v{l0_info.version:02d}"
 
+
+#############################################################################
+# Pass Delta
+#############################################################################
 
 def prepare_pass(
     l0_file: str | Path,
@@ -41,6 +60,10 @@ def prepare_pass(
     (run_root / SUMMARY_NAME).write_text(json.dumps(summary, indent=2) + "\n")
     return summary
 
+
+#############################################################################
+# Comprehensive Handoff
+#############################################################################
 
 def write_comprehensive_handoff(run_root: str | Path) -> str:
     run_root = Path(run_root)

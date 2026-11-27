@@ -2,6 +2,12 @@
 # File    : l0_delta.py
 # Author  : WingYeung Ma
 # Version : 2026-11-25 - Initial version.
+# Notes   : Reads and writes L0 files and finds the packets that are new since
+#           the previous version of a file.
+#############################################################################
+
+#############################################################################
+# Imports
 #############################################################################
 
 from __future__ import annotations
@@ -13,6 +19,11 @@ from pathlib import Path
 
 from pipeline.burst_alert import gps_to_unix
 
+
+#############################################################################
+# Globals
+#############################################################################
+
 L0_HEADER = struct.Struct(">IHHIII")
 COSI_IDENTIFIER = 0x434F5349
 CRC_POLYNOMIAL = 0x1021
@@ -22,6 +33,10 @@ VERSION_PATTERN = re.compile(r"^(?P<stem>.+)_v(?P<version>\d{2})\.dat$", re.IGNO
 DEFAULT_MAX_GAP_S = 60
 
 
+#############################################################################
+# L0 File Information
+#############################################################################
+
 @dataclass
 class L0File:
     spacecraft_id: int
@@ -29,6 +44,10 @@ class L0File:
     packets: list = field(default_factory=list)
     utc_offset: int = 0
 
+
+#############################################################################
+# L0 Reading and Writing
+#############################################################################
 
 def crc_ccitt(data: bytes) -> int:
     crc = CRC_INITIAL
@@ -104,6 +123,10 @@ def write_l0(
     path.write_bytes(content + struct.pack(">H", crc_ccitt(content)))
     return path
 
+
+#############################################################################
+# Version Delta
+#############################################################################
 
 def previous_version(path: str | Path) -> Path | None:
     path = Path(path)
