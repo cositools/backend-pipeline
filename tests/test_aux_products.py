@@ -27,6 +27,9 @@ COSI_SDC_ROOT = str(Path(__file__).resolve().parents[3] / "COSI-SDC")
 os.environ.setdefault("COSI_SDC_ROOT", COSI_SDC_ROOT)
 sys.path.insert(0, os.environ["COSI_SDC_ROOT"])
 
+COSI_SDC_TOOLS_DIR = str(Path(__file__).resolve().parents[4] / "sdc" / "Tools")
+os.environ.setdefault("COSI_SDC_TOOLS_DIR", COSI_SDC_TOOLS_DIR)
+
 from pipeline.aux_products import (
     generate_attitude,
     generate_bkg,
@@ -76,7 +79,7 @@ class TestGenerateAttitude(unittest.TestCase):
             fd = Path(tmp) / "fd.csv"
             fd.touch()
             for name in ("COSI_L0_transient_alert4_2026_181_apid0x0DC_v01.dat",
-                         "COSI_L0_transient_alert3_2026_181_apid0x0DC_v02.dat"):
+                         "COSI_L0_transient_alert3_2026_182_apid0x0DC_v01.dat"):
                 (Path(tmp) / name).touch()
             with self.assertRaises(FileNotFoundError) as ctx:
                 generate_attitude(Path(tmp) / TRANSIENT_L0, tmp, ephemeris_path=fd)

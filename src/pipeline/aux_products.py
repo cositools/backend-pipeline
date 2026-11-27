@@ -8,10 +8,10 @@
 from __future__ import annotations
 
 import os
-import re
 import sys
 from pathlib import Path
 
+from pipeline.burst_alert import WINDOW_FILE, find_alert_file
 from pipeline.nuclearizer_run import bundle_root, parse_l0_filename, sequence_id
 
 COSI_SDC_ROOT_DEFAULT = "/home/gamma/airflow/modules_pool_sdc"
@@ -56,14 +56,9 @@ def generate_attitude(
     if attitude_l0_path:
         attitude_path = Path(attitude_l0_path)
     else:
-        attitude_filename = re.sub(r"apid0x[0-9A-Fa-f]{3}", "apid0x0DC", reference_info.path.name)
-        attitude_path = None
-        for candidate in reference_info.path.parent.glob("*.dat"):
-            if candidate.name.lower() == attitude_filename.lower():
-                attitude_path = candidate
-                break
+        attitude_path = find_alert_file(reference_info.path, 0x0DC)
         if attitude_path is None:
-            raise FileNotFoundError(f"no APID 0x0DC L0 file for alert{reference_info.alert_number}: {attitude_filename}")
+            raise FileNotFoundError(f"no APID 0x0DC L0 file for alert{reference_info.alert_number}")
 
     if not attitude_path.is_file():
         raise FileNotFoundError(f"attitude L0 file not found: {attitude_path}")
@@ -177,8 +172,6 @@ def generate_burst_hk(
 ) -> str:
     import json
     from datetime import timedelta
-
-    from pipeline.burst_alert import WINDOW_FILE
 
     l0_info = parse_l0_filename(l0_file)
     pass_date = l0_info.observation_date

@@ -230,10 +230,7 @@ def prepare_burst_window(
     events_file = Path(l0_file)
     first, last, count = compton_event_times_gps(events_file)
     trigger_file = alert_files.get("trigger_file") if alert_files else None
-    if trigger_file:
-        t0, source = trigger_time_gps(Path(trigger_file)), "0x0DA"
-    else:
-        t0, source = alert_t0_gps(events_file, first_event_gps=first)
+    t0, source = alert_t0_gps(trigger_file or events_file, first_event_gps=first)
     window = {
         "trigger_time": gps_to_unix(t0),
         "tstart": gps_to_unix(min(t0, first)),

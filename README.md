@@ -79,7 +79,6 @@ backend-pipeline/
 ├── src/
 │   ├── dags/                     # Daily, fast, full-pass, and smoke-test DAGs
 │   └── pipeline/
-│       ├── daily_tasks.py        # Shared daily and legacy DAG tasks
 │       ├── nuclearizer_run.py    # L0 naming and Nuclearizer configs
 │       ├── burst_alert.py        # Alert siblings, timing, and burst windows
 │       ├── aux_products.py       # Attitude, housekeeping, catalog, and joblog
