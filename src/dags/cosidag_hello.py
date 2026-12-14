@@ -11,13 +11,15 @@
 #############################################################################
 
 from datetime import datetime
+from pathlib import Path
 import sys
 
 sys.path.append("/home/gamma/airflow/modules")
+sys.path.append(str(Path(__file__).resolve().parent.parent))
 
 from cosidag import COSIDAG
-from airflow.providers.docker.operators.docker import DockerOperator
 from airflow.models import Variable
+from pipeline.backend_image_task import backend_image_task
 
 
 #############################################################################
@@ -101,16 +103,12 @@ def build_custom(dag):
         "backend_pipeline_image", default_var="backend-pipeline:latest"
     )
 
-    DockerOperator(
+    backend_image_task(
+        dag,
         task_id="image_smoke_test",
         image=container_image,
-        api_version="auto",
-        auto_remove="success",
-        entrypoint="/bin/bash",
         command=["-c", HEALTH_CHECK_SCRIPT],
-        network_mode="bridge",
-        do_xcom_push=False,
-        dag=dag,
+        entrypoint="/bin/bash",
     )
 
 

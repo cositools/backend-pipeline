@@ -1,5 +1,5 @@
 #############################################################################
-# File    : test_full_pass.py
+# File    : test_comprehensive_handoff.py
 # Author  : WingYeung Ma
 # Version : 2026-11-25 - Initial version.
 # Notes   : Tests a full pass from the whole L0 file to the Comprehensive handoff.
@@ -13,7 +13,7 @@ from xml.etree import ElementTree
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from pipeline import full_pass
+from pipeline import comprehensive_handoff
 from pipeline.nuclearizer_run import prepare_nuclearizer_run
 from test_nuclearizer_run import TEMPLATE
 
@@ -23,7 +23,7 @@ def test_pass_uses_the_whole_file_and_writes_handoff(tmp_path):
     v2.parent.mkdir()
     v2.write_bytes(b"l0")
 
-    run_root = Path(full_pass.prepare_pass(v2, tmp_path / "products"))
+    run_root = Path(comprehensive_handoff.prepare_pass(v2, tmp_path / "products"))
     assert run_root == tmp_path / "products/20261027/v02" and run_root.is_dir()
 
     template = tmp_path / "L0_to_L2.cfg"
@@ -38,5 +38,5 @@ def test_pass_uses_the_whole_file_and_writes_handoff(tmp_path):
     assert options.findtext("./XmlTagSaverMeasurementsFITSL2/FileName") == str(l2)
     l2.write_bytes(b"fits")
 
-    handoff = json.loads(Path(full_pass.write_comprehensive_handoff(v2, run_root)).read_text())
+    handoff = json.loads(Path(comprehensive_handoff.write_comprehensive_handoff(v2, run_root)).read_text())
     assert handoff == {"pass_id": "20261027_v02", "l0_file": str(v2), "l2_files": [str(l2)]}

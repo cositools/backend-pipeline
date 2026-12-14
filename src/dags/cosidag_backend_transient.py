@@ -25,7 +25,7 @@ from airflow.providers.docker.operators.docker import DockerOperator
 from cosidag import COSIDAG
 from docker.types import Mount
 from pipeline.nuclearizer_run import prepare_nuclearizer_run
-from pipeline.full_pass import prepare_pass, write_comprehensive_handoff
+from pipeline.comprehensive_handoff import prepare_pass, write_comprehensive_handoff
 from pipeline.aux_products import run_auxiliary_writer
 
 
