@@ -184,7 +184,7 @@ with COSIDAG(
     start_date=datetime(2025, 1, 1),
     schedule_interval=None,
     catchup=False,
-    monitoring_folders=[os.getenv("COSI_OBS_DIR", "/srv/cosi-sdc/data/l0/obs")],
+    monitoring_folders=[os.getenv("COSI_OBS_DIR", os.getenv("COSI_DATA_DIR", "/srv/cosi-sdc/data") + "/l0/obs")],
     policy="file-driven",
     only_basename=f"regex:{L0_INPUT_PATTERN}",
     file_patterns={"l0_file": f"regex:{L0_INPUT_PATTERN}"},

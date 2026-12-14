@@ -203,7 +203,7 @@ with COSIDAG(
     start_date=datetime(2025, 1, 1),
     schedule_interval=None,
     catchup=False,
-    monitoring_folders=[os.getenv("COSI_TRANSIENT_DIR", "/srv/cosi-sdc/data/l0/transient")],
+    monitoring_folders=[os.getenv("COSI_TRANSIENT_DIR", os.getenv("COSI_DATA_DIR", "/srv/cosi-sdc/data") + "/l0/transient")],
     policy="file-driven",
     only_basename=r"regex:COSI_L0_transient_alert[1-9]\d*_\d{4}_\d{3}_apid0x0[Dd][Aa]_v\d{2}\.dat",
     file_patterns={
