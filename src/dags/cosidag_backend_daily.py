@@ -49,7 +49,7 @@ def build_custom(dag):
     host_workspace_dir = os.path.normpath(
         os.getenv("COSI_WORKSPACE")
         or os.getenv("HOST_WORKSPACE_PATH")
-        or "/Users/wing/SSL/COSI"
+        or os.path.expanduser("~/SSL/COSI")
     )
     container_data_dir = os.getenv("COSI_DATA_DIR", "/srv/cosi-sdc/data")
     host_data_dir = os.path.normpath(

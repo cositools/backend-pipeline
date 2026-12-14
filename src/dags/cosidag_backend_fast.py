@@ -40,7 +40,7 @@ def build_custom(dag):
         default_var=os.getenv("BACKEND_PIPELINE_IMAGE", "backend-pipeline:latest"),
     )
 
-    host_workspace_dir = os.getenv("COSI_WORKSPACE", "/Users/wing/SSL/COSI")
+    host_workspace_dir = os.getenv("COSI_WORKSPACE", os.path.expanduser("~/SSL/COSI"))
     container_data_dir = os.getenv("COSI_DATA_DIR", "/srv/cosi-sdc/data")
     host_data_dir = os.getenv("COSI_HOST_DATA_ROOT", f"{host_workspace_dir}/COSI-SDC/data")
 

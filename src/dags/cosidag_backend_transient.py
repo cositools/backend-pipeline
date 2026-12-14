@@ -2,8 +2,7 @@
 # File    : cosidag_backend_transient.py
 # Author  : WingYeung Ma
 # Version : 2026-11-25 - Initial version.
-# Notes   : Full-pass 0x0E2 file from the MOC -> delta L0 (packets new since
-#           the last version), Nuclearizer L2, Comprehensive handoff and burst HK.
+# Notes   : Full-pass 0x0E2 file from the MOC -> Nuclearizer L2, Comprehensive handoff and burst HK.
 #############################################################################
 
 #############################################################################
@@ -18,7 +17,6 @@ import sys
 sys.path.append("/home/gamma/airflow/modules")
 sys.path.append(str(Path(__file__).resolve().parent.parent))
 
-from airflow.exceptions import AirflowSkipException
 from airflow.models import Variable
 from airflow.operators.empty import EmptyOperator
 from airflow.operators.python import ExternalPythonOperator, PythonOperator
@@ -41,25 +39,6 @@ L0_INPUT_PATTERN = (
 
 
 #############################################################################
-# Pass Delta Task
-#############################################################################
-
-def prepare_pass_delta(science_l0_path, pass_work_dir, products_dir, packet_gap_seconds):
-    pass_summary = prepare_pass(
-        science_l0_path,
-        pass_work_dir,
-        products_dir,
-        max_gap_s=float(packet_gap_seconds),
-    )
-    print(f"[pass] {pass_summary['pass_id']}: {pass_summary['counts']}")
-    if pass_summary["counts"]["changed"] or pass_summary["counts"]["dropped"]:
-        print("[pass] WARNING: packets changed or dropped since the previous version")
-    if pass_summary["delta_file"] is None:
-        raise AirflowSkipException(f"{pass_summary['pass_id']} adds no new packets")
-    return pass_summary
-
-
-#############################################################################
 # Full-Pass Task Builder
 #############################################################################
 
@@ -71,7 +50,7 @@ def build_custom(dag):
     host_workspace_dir = os.path.normpath(
         os.getenv("COSI_WORKSPACE")
         or os.getenv("HOST_WORKSPACE_PATH")
-        or "/Users/wing/SSL/COSI"
+        or os.path.expanduser("~/SSL/COSI")
     )
     container_data_dir = os.getenv("COSI_DATA_DIR", "/srv/cosi-sdc/data")
     host_data_dir = os.path.normpath(
@@ -86,9 +65,7 @@ def build_custom(dag):
         f"{container_data_dir}/config/backend/inputs/cosi_view_intervals.csv",
     )
     products_dir = os.getenv("COSI_PASS_PRODUCT_ROOT", f"{container_data_dir}/products/pass")
-    pass_work_dir = os.getenv("COSI_PASS_WORK_ROOT", f"{container_data_dir}/work/pass")
     generated_configs_dir = f"{container_data_dir}/config/backend/generated"
-    packet_gap_seconds = os.getenv("COSI_PASS_MAX_GAP_S", "60")
 
     trigger_products_dir = os.getenv(
         "COSI_TRIGGER_PRODUCT_ROOT", f"{container_data_dir}/products/trigger",
@@ -104,18 +81,12 @@ def build_custom(dag):
     }
 
     science_l0_path = "{{ ti.xcom_pull(task_ids='resolve_inputs', key='l0_file') }}"
-    delta_l0_path = "{{ ti.xcom_pull(task_ids='pass_delta')['delta_file'] }}"
-    pass_run_dir = "{{ ti.xcom_pull(task_ids='pass_delta')['run_root'] }}"
+    pass_run_dir = "{{ ti.xcom_pull(task_ids='prepare_pass') }}"
 
-    pass_delta = PythonOperator(
-        task_id="pass_delta",
-        python_callable=prepare_pass_delta,
-        op_kwargs={
-            "science_l0_path": science_l0_path,
-            "pass_work_dir": pass_work_dir,
-            "products_dir": products_dir,
-            "packet_gap_seconds": packet_gap_seconds,
-        },
+    prepare_pass_dir = PythonOperator(
+        task_id="prepare_pass",
+        python_callable=prepare_pass,
+        op_kwargs={"l0_file": science_l0_path, "output_root": products_dir},
         dag=dag,
     )
 
@@ -123,7 +94,7 @@ def build_custom(dag):
         task_id="prepare_nuclearizer_run",
         python_callable=prepare_nuclearizer_run,
         op_kwargs={
-            "l0_file": delta_l0_path,
+            "l0_file": science_l0_path,
             "template_config": nuclearizer_templates_dir,
             "saa_file": saa_intervals_path,
             "output_root": products_dir,
@@ -152,13 +123,13 @@ def build_custom(dag):
     write_handoff = PythonOperator(
         task_id="comprehensive_handoff",
         python_callable=write_comprehensive_handoff,
-        op_kwargs={"run_root": pass_run_dir},
+        op_kwargs={"l0_file": science_l0_path, "run_root": pass_run_dir},
         dag=dag,
     )
 
     pass_complete = EmptyOperator(task_id="pass_complete", trigger_rule="none_failed", dag=dag)
 
-    pass_delta >> prepare_nuclearizer_config >> run_nuclearizer >> write_handoff
+    prepare_pass_dir >> prepare_nuclearizer_config >> run_nuclearizer >> write_handoff
 
     burst_hk = ExternalPythonOperator(
         task_id="burst_hk",

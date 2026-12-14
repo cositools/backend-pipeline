@@ -83,8 +83,7 @@ backend-pipeline/
 │       ├── burst_alert.py        # Alert siblings, timing, and burst windows
 │       ├── aux_products.py       # Attitude, housekeeping, catalog, and joblog
 │       ├── fastp_handoff.py      # GeD input preparation and FasTP trigger
-│       ├── full_pass.py          # Pass summaries and comprehensive handoff
-│       └── l0_delta.py           # New packets between L0 versions
+│       └── full_pass.py          # Pass run folder and comprehensive handoff
 ├── tests/
 └── README.md
 ```
