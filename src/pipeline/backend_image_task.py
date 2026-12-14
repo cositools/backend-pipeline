@@ -27,24 +27,27 @@ EXECUTION_VARIABLE = "backend_execution"
 # Backend Image Task
 #############################################################################
 
-def backend_image_task(dag, task_id, image, command, entrypoint=None, docker_mounts=None, shared_data_dir=None):
+def backend_image_task(dag, task_id, image, command, entrypoint=None, docker_mounts=None, shared_data_dir=None, **operator_options):
     execution = Variable.get(EXECUTION_VARIABLE, default_var="docker").strip().lower()
 
     if execution == "docker":
         from airflow.providers.docker.operators.docker import DockerOperator
+        from docker.types import Mount
 
+        mounts = [Mount(type="bind", **mount) for mount in docker_mounts or []]
         return DockerOperator(
             task_id=task_id,
             image=image,
             api_version="auto",
             auto_remove="success",
             mount_tmp_dir=False,
-            mounts=docker_mounts or [],
+            mounts=mounts,
             entrypoint=entrypoint,
             command=command,
             network_mode="bridge",
             do_xcom_push=False,
             dag=dag,
+            **operator_options,
         )
 
     if execution == "kubernetes":
@@ -85,6 +88,7 @@ def backend_image_task(dag, task_id, image, command, entrypoint=None, docker_mou
             on_finish_action="delete_succeeded_pod",
             do_xcom_push=False,
             dag=dag,
+            **operator_options,
         )
 
     raise ValueError(f"Airflow Variable {EXECUTION_VARIABLE} must be docker or kubernetes, not {execution}")

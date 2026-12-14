@@ -21,11 +21,10 @@ sys.path.append(str(Path(__file__).resolve().parent.parent))
 from airflow.models import Variable
 from airflow.sensors.python import PythonSensor
 from airflow.operators.python import ExternalPythonOperator, PythonOperator
-from airflow.providers.docker.operators.docker import DockerOperator
 from cosidag import COSIDAG
-from docker.types import Mount
 from pipeline.burst_alert import check_sibling_files, prepare_burst_window
 from pipeline.aux_products import render_joblog, run_auxiliary_writer
+from pipeline.backend_image_task import backend_image_task
 from pipeline.nuclearizer_run import prepare_nuclearizer_run
 from pipeline.fastp_handoff import create_ged_localization_tasks
 
@@ -139,20 +138,16 @@ def build_custom(dag):
         **task_options,
     )
 
-    nuclearizer = DockerOperator(
+    nuclearizer = backend_image_task(
+        dag,
         task_id="nuclearizer_l0_to_l2",
         image=container_image,
-        api_version="auto",
-        auto_remove="success",
-        mount_tmp_dir=False,
-        mounts=[
-            Mount(source=host_data_dir, target=container_data_dir, type="bind"),
-            Mount(source=host_workspace_dir, target=host_workspace_dir, type="bind", read_only=True),
-        ],
         command=["-c", "{{ ti.xcom_pull(task_ids='prepare_nuclearizer_run') }}", "-a"],
-        network_mode="bridge",
-        do_xcom_push=False,
-        dag=dag,
+        docker_mounts=[
+            {"source": host_data_dir, "target": container_data_dir},
+            {"source": host_workspace_dir, "target": host_workspace_dir, "read_only": True},
+        ],
+        shared_data_dir=container_data_dir,
         **task_options,
     )
 
