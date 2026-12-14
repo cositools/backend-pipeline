@@ -6,7 +6,7 @@ Run the `Makefile` targets from this directory.
 ## Quick start
 
 ```bash
-# Production build — pulls cositools/nuclearizer @ develop/em
+# Production build — pulls cositools/nuclearizer @ v1.0.1 (release tag)
 make image
 
 # Test build from a fork branch — pulls morpinma-wing/nuclearizer @ wing/L0-Loader
@@ -27,7 +27,7 @@ make clean
 | File | Purpose |
 |---|---|
 | `Dockerfile` | Image definition. `NUCLEARIZER_REPO`/`NUCLEARIZER_BRANCH` are `ARG`s, overridable via `--build-arg`. |
-| `install-megalib.sh` | Installs ROOT 6.36 + MEGAlib (develop-cosi). Also writes `/etc/profile.d/megalib.sh` with the `cd $ROOTSYS` workaround for `thisroot.sh`. |
+| `install-megalib.sh` | Installs ROOT 6.36 + MEGAlib (develop-cosi at the fixed commit `MEGALIB_COMMIT` from the `Dockerfile`). Also writes `/etc/profile.d/megalib.sh` with the `cd $ROOTSYS` workaround for `thisroot.sh`. |
 | `entrypoint.sh` | On container start: source `megalib.sh`, then `exec nuclearizer "$@"`. Accepts a `bash`/`shell` arg to drop into an interactive shell instead. |
 | `Makefile` | Build helpers (see above). |
 

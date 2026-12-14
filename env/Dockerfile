@@ -8,7 +8,9 @@ ARG DEBIAN_FRONTEND=noninteractive
 
 # Defaults - production. Override at build time with --build-arg. Mainly use if you want to build an image from a different place/branch
 ARG NUCLEARIZER_REPO=https://github.com/cositools/nuclearizer.git
-ARG NUCLEARIZER_BRANCH=develop/em
+
+# Pin Nuclearizer to a tag
+ARG NUCLEARIZER_BRANCH=v1.0.1
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
         git curl ca-certificates build-essential cmake make \
@@ -16,9 +18,11 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/*
 
 #  MEGAlib + ROOT install
-ARG MEGALIB_COMMIT=""
+
+# Pin MEGAlib to a commit that work with Nuclearizer v1.0.1
+ARG MEGALIB_COMMIT=906cd47428f7fd02df4564b5e61e46cb2949c89f
 COPY install-megalib.sh /tmp/install-megalib.sh
-RUN echo "Building MEGAlib at commit hint: ${MEGALIB_COMMIT}" && \
+RUN echo "Building MEGAlib at commit: ${MEGALIB_COMMIT}" && \
     chmod +x /tmp/install-megalib.sh && /tmp/install-megalib.sh
 
 # Nuclearizer

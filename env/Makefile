@@ -10,13 +10,13 @@
 
 # Defaults
 REPO   ?= https://github.com/cositools/nuclearizer.git
-BRANCH ?= develop/em
+BRANCH ?= v1.0.1
 TAG    ?= backend-pipeline:latest
 
 
 MEGALIB_REPO   = https://github.com/zoglauer/megalib.git
 MEGALIB_BRANCH = develop-cosi
-MEGALIB_COMMIT = $$(git ls-remote $(MEGALIB_REPO) refs/heads/$(MEGALIB_BRANCH) | awk '{print $$1}')
+MEGALIB_COMMIT = 906cd47428f7fd02df4564b5e61e46cb2949c89f
 
 WIP_REPO   = https://github.com/morpinma-wing/nuclearizer.git
 WIP_BRANCH = wing/L0-Loader

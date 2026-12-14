@@ -69,6 +69,10 @@ echo "[install-megalib] Cloning MEGAlib"
 # Need to confirm branch later, but for now it is develop-cosi
 git clone --depth 1 --branch develop-cosi https://github.com/zoglauer/megalib.git
 cd megalib
+
+# Use the fixed commit from the Dockerfile
+git fetch --depth 1 origin "${MEGALIB_COMMIT}"
+git checkout FETCH_HEAD
 export MEGALIB="${INSTALL_DIR}/megalib"
 
 echo "[install-megalib] Running MEGAlib configure"
