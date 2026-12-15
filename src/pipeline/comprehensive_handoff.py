@@ -38,6 +38,25 @@ def fetch_large_files(config: dict, files_root: Path) -> None:
             checksum=large_file["md5"],
         )
 
+## Temp Fix
+def ori_with_end_line(ori_file: Path) -> Path:
+    # cosipy reads an .ori file only if it ends with the line "EN"; the DC3 file on Wasabi does not.
+    with open(ori_file, "rb") as f:
+        f.seek(max(0, ori_file.stat().st_size - 3))
+        ending = f.read()
+    if ending.rstrip(b"\n").endswith(b"EN"):
+        return ori_file
+
+    fixed = ori_file.parent / "with_end_line" / ori_file.name
+    if not fixed.exists():
+        fixed.parent.mkdir(exist_ok=True)
+        temporary = fixed.with_name(fixed.name + ".tmp")
+        shutil.copyfile(ori_file, temporary)
+        with open(temporary, "ab") as f:
+            f.write(b"EN\n" if ending.endswith(b"\n") else b"\nEN\n")
+        temporary.rename(fixed)
+    return fixed
+
 
 def place_comprehensive_input(
     l0_file: str | Path,
@@ -78,9 +97,12 @@ def place_comprehensive_input(
         name = Path(large_file["wasabi"]).name
         if large_file.get("unzip"):
             name = name.removesuffix(".gz")
+        source = files_root / name
+        if name.endswith(".ori"):
+            source = ori_with_end_line(source)
         target = day_dir / "auxil" / name
         if not target.exists():
-            os.link(files_root / name, target)
+            os.link(source, target)
 
     # Main config with our settings
     template = yaml.safe_load((example_dir / config["template"]).read_text())
