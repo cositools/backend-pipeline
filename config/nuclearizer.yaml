@@ -1,0 +1,29 @@
+# nuclearizer.yaml
+# All inputs of the Nuclearizer L0-to-L2 run.
+
+# Nuclearizer configuration (module sequence and settings) and SAA intervals.
+template: nuclearizer/L0_to_L2.cfg
+
+# Header only: no SAA intervals (simulated data)
+saa_intervals: nuclearizer/saa/no_saa_intervals.csv
+
+# Calibration file from the Nuclearizer repository, inside the backend-pipeline image (Nuclearizer v1.0.1)
+calibration_dir: /opt/cositools/nuclearizer/resource/calibration/COSISMEX/payload
+calibration:
+  strip_map: stripmap/strip-map-FM-config2b-20261002.map
+  energy: ecal/full-ecal-poly2-FM-config2b-20261020.ecal
+  tac: taccal/taccal-FM-config2b-20261005.csv
+  depth_coefficients: depth/depth-coeffs-FM-config2b-20261026.csv
+  depth_splines: simulations/depth-splines-FM-config2b-20261125.csv
+
+# 16-GeD payload mass model
+geometry:
+  repository: https://github.com/cositools/massmodel-cosi-payload.git
+  commit: 88712549fb8ae6b4c751447f77b57ae9670253e4
+  file: COSISMEX.geo.setup
+
+# Revan settings from the DC3 mass model
+revan_config:
+  repository: https://github.com/cositools/massmodel-cosi-dc3.git
+  commit: 09d6feee24c9afb83a4602f1cd58fdf5f6c6f0e7
+  file: Testing/Revan.cfg

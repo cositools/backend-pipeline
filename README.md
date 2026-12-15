@@ -16,9 +16,25 @@ BRTS L0 file
   -> csYYYYMMDDged_00_l2.fits
 ```
 
-The generated config changes only runtime paths. Geometry, calibration, strip
-map, TAC, depth calibration, and Revan settings remain exactly as defined in the
-configured `L0_to_L2.cfg` template.
+All Nuclearizer inputs are listed in `config/nuclearizer.yaml`:
+- the template (`config/nuclearizer/L0_to_L2.cfg`) and SAA intervals, in this repository;
+- the calibration files, from the Nuclearizer repository inside the image
+  (`resource/calibration/COSISMEX/payload`);
+- the geometry (`massmodel-cosi-payload`) and Revan settings (`massmodel-cosi-dc3`
+  `Testing/Revan.cfg`), each from a repository at a pinned commit.
+
+To change an input, edit that file, commit, and update the module ref in the
+COSIflow `site.yaml`. The Airflow Variable `nuclearizer_config` can point a DAG
+at another config file.
+
+Before each run, `prepare_nuclearizer_run_from_config` reads the YAML and resolves
+each pinned repository under
+`${COSI_DATA_DIR}/config/nuclearizer/repositories/<repo>/` (cloned once, then moved
+to the pinned commit when the YAML changes).
+`prepare_nuclearizer_run` reads the template directly, copies the SAA file beside
+the generated config, and writes the config with all paths filled in. Daily and
+pass runs have separate config and SAA filenames; rerunning the same L0 file in
+the same mode replaces that run's config and SAA copy.
 
 ## DAG tiers
 
@@ -58,28 +74,32 @@ The Airflow service requires:
 |---|---|
 | `COSI_DATA_DIR` | `/srv/cosi-sdc/data` |
 | `COSI_HOST_DATA_ROOT` | `${COSI_WORKSPACE}/COSI-SDC/data` |
-| `COSI_TRANSIENT_DIR` | `/srv/cosi-sdc/data/l0/transient` |
-| `COSI_OBS_DIR` | `/srv/cosi-sdc/data/l0/obs` |
+| `COSI_TRANSIENT_DIR` | `${COSI_DATA_DIR}/l0/transient` |
+| `COSI_OBS_DIR` | `${COSI_DATA_DIR}/l0/obs` |
 | `COSI_BACKEND_PRODUCT_ROOT` | `${COSI_DATA_DIR}/products/ged` |
 | `COSI_TRIGGER_PRODUCT_ROOT` | `${COSI_DATA_DIR}/products/trigger` |
 | `COSI_PASS_PRODUCT_ROOT` | `${COSI_DATA_DIR}/products/pass` |
 
 ```text
-config/backend/template/YYYYMMDD/L0_to_L2.cfg
-config/backend/template/YYYYMMDD/L0_to_L2_transient.cfg
+config/nuclearizer/repositories/<repo>/
 config/backend/generated/YYYYMMDD/<L0 filename stem>_nuclearizer.cfg
+config/backend/generated/YYYYMMDD/<L0 filename stem>_saa_intervals.csv
 config/backend/generated/YYYYMMDD/<L0 filename stem>_pass_nuclearizer.cfg
+config/backend/generated/YYYYMMDD/<L0 filename stem>_pass_saa_intervals.csv
 ```
 
 ## Layout
 
 ```text
 backend-pipeline/
+├── config/
+│   ├── nuclearizer.yaml          # All Nuclearizer inputs (template, calibration, geometry)
+│   └── nuclearizer/              # Template and SAA files
 ├── env/                         # Image builds and Python environment
 ├── src/
 │   ├── dags/                     # Daily, fast, full-pass, and smoke-test DAGs
 │   └── pipeline/
-│       ├── nuclearizer_run.py    # L0 naming and Nuclearizer configs
+│       ├── nuclearizer_run.py    # L0 naming, Nuclearizer inputs and configs
 │       ├── burst_alert.py        # Alert siblings, timing, and burst windows
 │       ├── aux_products.py       # Attitude, housekeeping, catalog, and joblog
 │       ├── fastp_handoff.py      # GeD input preparation and FasTP trigger

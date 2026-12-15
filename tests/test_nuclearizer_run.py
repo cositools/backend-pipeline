@@ -9,6 +9,7 @@
 # Imports
 #############################################################################
 
+import subprocess
 import sys
 import struct
 import tempfile
@@ -22,6 +23,7 @@ from pipeline.nuclearizer_run import (
     NUCLEARIZER_APIDS,
     OBSERVATION_APIDS,
     TRANSIENT_APIDS,
+    checkout_repository_file,
     nuclearizer_product_name,
     parse_l0_filename,
     prepare_nuclearizer_run,
@@ -187,11 +189,12 @@ class BackendOperationTests(unittest.TestCase):
                     / "cs270705000gct_l2.fits"
                 ),
             )
+            
             self.assertEqual(
                 options.findtext(
                     "./XmlTagSaverMeasurementsFITSL2/SAAFileName"
                 ),
-                str(saa_path),
+                str(generated_path.parent / f"{l0_path.stem}_saa_intervals.csv"),
             )
             # The .tra event file is not an archive product: work/, beside current/.
             self.assertEqual(

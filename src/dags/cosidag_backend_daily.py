@@ -25,7 +25,7 @@ from cosidag import COSIDAG
 
 from pipeline.aux_products import render_joblog, run_auxiliary_writer
 from pipeline.backend_image_task import backend_image_task
-from pipeline.nuclearizer_run import prepare_nuclearizer_run
+from pipeline.nuclearizer_run import prepare_nuclearizer_run_from_config
 
 
 #############################################################################
@@ -57,11 +57,12 @@ def build_custom(dag):
         or f"{host_workspace_dir}/COSI-SDC/data"
     )
 
-    nuclearizer_templates_dir = f"{container_data_dir}/config/backend/template"
-    saa_intervals_path = os.getenv(
-        "COSI_SAA_INTERVALS_FILE",
-        f"{container_data_dir}/config/backend/inputs/cosi_view_intervals.csv",
+    # Get Nuclearizer Config
+    nuclearizer_config = Variable.get(
+        "nuclearizer_config",
+        default_var=str(Path(__file__).resolve().parents[2] / "config" / "nuclearizer.yaml"),
     )
+    nuclearizer_staging_dir = f"{container_data_dir}/config/nuclearizer"
     products_dir = os.getenv(
         "COSI_BACKEND_PRODUCT_ROOT",
         f"{container_data_dir}/products/ged",
@@ -72,11 +73,11 @@ def build_custom(dag):
 
     prepare_nuclearizer_config = PythonOperator(
         task_id="prepare_nuclearizer_run",
-        python_callable=prepare_nuclearizer_run,
+        python_callable=prepare_nuclearizer_run_from_config,
         op_kwargs={
             "l0_file": science_l0_path,
-            "template_config": nuclearizer_templates_dir,
-            "saa_file": saa_intervals_path,
+            "nuclearizer_config": nuclearizer_config,
+            "staging_root": nuclearizer_staging_dir,
             "output_root": products_dir,
             "generated_config_root": generated_configs_dir,
         },

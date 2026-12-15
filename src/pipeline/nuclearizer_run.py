@@ -2,7 +2,8 @@
 # File    : nuclearizer_run.py
 # Author  : WingYeung Ma
 # Version : 2026-07-23 - Initial version.
-# Notes   : Prepares file-driven Nuclearizer L0-to-L2 processing runs.
+# Notes   : Prepares file-driven Nuclearizer L0-to-L2 processing runs, with
+#           all inputs read from config/nuclearizer.yaml.
 #############################################################################
 
 #############################################################################
@@ -13,10 +14,15 @@ from __future__ import annotations
 
 import calendar
 import re
+import shutil
+import subprocess
+import tempfile
 import xml.etree.ElementTree as ElementTree
 from dataclasses import dataclass
 from datetime import date, timedelta
 from pathlib import Path
+
+import yaml
 
 
 #############################################################################
@@ -165,6 +171,21 @@ def nuclearizer_product_name(
 # Nuclearizer Configuration Rendering
 #############################################################################
 
+# Take input file from config/nuclearizer.yaml and pass it to Nuclearizer configuration
+INPUT_XPATHS = {
+    "geometry": ["./GeometryFileName"],
+    "revan_config": ["./ModuleOptions/XmlTagRevan/RevanConfigurationFileName"],
+    "strip_map": [
+        "./ModuleOptions/XmlTagMeasurementLoaderL0/FileNameStripMap",
+        "./ModuleOptions/XmlTagTACCalibration/StripMapFileName",
+    ],
+    "energy": ["./ModuleOptions/XmlTagEnergyCalibration/FileName"],
+    "tac": ["./ModuleOptions/XmlTagTACCalibration/TACCalFileName"],
+    "depth_coefficients": ["./ModuleOptions/XmlTagDepthCalibration/CoeffsFileName"],
+    "depth_splines": ["./ModuleOptions/XmlTagDepthCalibration/SplinesFileName"],
+}
+
+
 def _set_required_text(
     xml_root: ElementTree.Element,
     xpath: str,
@@ -185,6 +206,7 @@ def prepare_nuclearizer_run(
     split_number: int = 0,
     run_root: str | Path | None = None,
     trigger_l0_path: str | Path | None = None,
+    input_paths: dict[str, str | Path] | None = None,
 ) -> str:
     l0_info = parse_l0_filename(l0_file)
     if l0_info.apid not in NUCLEARIZER_APIDS:
@@ -245,6 +267,16 @@ def prepare_nuclearizer_run(
     l2_path = l2_dir / fits_filenames["l2"]
     tra_path = tra_dir / tra_filename
 
+    dated_configs_dir = Path(generated_config_root) / l0_info.observation_id
+    dated_configs_dir.mkdir(parents=True, exist_ok=True)
+    config_suffix = "_pass" if run_root else ""
+    config_stem = f"{l0_info.path.stem}{config_suffix}"
+    generated_config_path = dated_configs_dir / f"{config_stem}_nuclearizer.cfg"
+
+    # Copy the SAA file in the shared data directory.
+    saa_copy_path = dated_configs_dir / f"{config_stem}_saa_intervals.csv"
+    shutil.copyfile(saa_intervals_path, saa_copy_path)
+
     tree = ElementTree.parse(template_config_path)
     xml_root = tree.getroot()
     runtime_paths = {
@@ -253,15 +285,101 @@ def prepare_nuclearizer_run(
         "./ModuleOptions/XmlTagEventSaver/FileName": tra_path,
         "./ModuleOptions/XmlTagSaverMeasurementsFITSL1b/FileName": l1b_path,
         "./ModuleOptions/XmlTagSaverMeasurementsFITSL2/FileName": l2_path,
-        "./ModuleOptions/XmlTagSaverMeasurementsFITSL2/SAAFileName": saa_intervals_path,
+        "./ModuleOptions/XmlTagSaverMeasurementsFITSL2/SAAFileName": saa_copy_path,
     }
     for xpath, path in runtime_paths.items():
         _set_required_text(xml_root, xpath, str(path))
 
-    dated_configs_dir = Path(generated_config_root) / l0_info.observation_id
-    dated_configs_dir.mkdir(parents=True, exist_ok=True)
+    for name, path in (input_paths or {}).items():
+        if name not in INPUT_XPATHS:
+            raise ValueError(f"Unknown Nuclearizer input: {name}")
+        for xpath in INPUT_XPATHS[name]:
+            _set_required_text(xml_root, xpath, str(path))
 
-    config_suffix = "_pass" if run_root else ""
-    generated_config_path = dated_configs_dir / f"{l0_info.path.stem}{config_suffix}_nuclearizer.cfg"
     tree.write(generated_config_path, encoding="utf-8", xml_declaration=True)
     return str(generated_config_path)
+
+
+#############################################################################
+# Nuclearizer Inputs
+#############################################################################
+
+def checkout_repository_file(pinned_file: dict, repositories_root: str | Path) -> Path:
+    repository = pinned_file["repository"]
+    commit = pinned_file["commit"]
+    
+    if not re.fullmatch(r"[0-9a-f]{40}", commit):
+        raise ValueError(f"Commit must be a full 40-character SHA, not {commit}")
+
+    # Reuse the checkout stored under <repositories_root>/<repository>/.
+    repository_name = Path(repository).name.removesuffix(".git")
+    checkout_dir = Path(repositories_root) / repository_name
+
+    if not checkout_dir.is_dir():
+        checkout_dir.parent.mkdir(parents=True, exist_ok=True)
+
+        # Clone the whole repository in a temporary directory 
+        with tempfile.TemporaryDirectory(prefix=".clone-", dir=checkout_dir.parent) as temporary_dir:
+            source = Path(temporary_dir) / "source"
+            subprocess.run(["git", "clone", "--quiet", "--", repository, str(source)], check=True)
+            try:
+                # Make the checkout available only after it is complete.
+                source.rename(checkout_dir)
+            except OSError:
+                if not checkout_dir.is_dir():
+                    raise
+
+    # Move the checkout to the pinned commit if it is at another commit.
+    current_commit = subprocess.run(
+        ["git", "-C", str(checkout_dir), "rev-parse", "HEAD"],
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout.strip()
+    if current_commit != commit:
+        subprocess.run(["git", "-C", str(checkout_dir), "fetch", "--quiet", "origin"], check=True)
+        subprocess.run(["git", "-C", str(checkout_dir), "checkout", "--quiet", "--detach", commit], check=True)
+
+    path = checkout_dir / pinned_file["file"]
+    if not path.is_file():
+        raise FileNotFoundError(f"{pinned_file['file']} does not exist in {repository} at {commit}")
+    return path
+
+
+#############################################################################
+# Nuclearizer Run From Config
+#############################################################################
+
+def prepare_nuclearizer_run_from_config(
+    l0_file: str | Path,
+    nuclearizer_config: str | Path,
+    staging_root: str | Path,
+    output_root: str | Path,
+    generated_config_root: str | Path,
+    run_root: str | Path | None = None,
+    trigger_l0_path: str | Path | None = None,
+) -> str:
+    config_path = Path(nuclearizer_config)
+    config = yaml.safe_load(config_path.read_text(encoding="utf-8"))
+
+    calibration_dir = Path(config["calibration_dir"])
+    input_paths = {
+        name: calibration_dir / filename
+        for name, filename in config["calibration"].items()
+    }
+
+    # Geometry and Revan settings come from pinned repositories.
+    repositories_root = Path(staging_root) / "repositories"
+    for name in ("geometry", "revan_config"):
+        input_paths[name] = checkout_repository_file(config[name], repositories_root)
+
+    return prepare_nuclearizer_run(
+        l0_file=l0_file,
+        template_config=config_path.parent / config["template"],
+        saa_file=config_path.parent / config["saa_intervals"],
+        output_root=output_root,
+        generated_config_root=generated_config_root,
+        run_root=run_root,
+        trigger_l0_path=trigger_l0_path,
+        input_paths=input_paths,
+    )
