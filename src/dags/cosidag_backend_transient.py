@@ -18,7 +18,6 @@ sys.path.append("/home/gamma/airflow/modules")
 sys.path.append(str(Path(__file__).resolve().parent.parent))
 
 from airflow.models import Variable
-from airflow.operators.empty import EmptyOperator
 from airflow.operators.python import ExternalPythonOperator, PythonOperator
 from cosidag import COSIDAG
 from pipeline.nuclearizer_run import nuclearizer_command, prepare_nuclearizer_run_from_config
@@ -116,8 +115,6 @@ def build_custom(dag):
         shared_data_dir=container_data_dir,
     )
 
-    pass_complete = EmptyOperator(task_id="pass_complete", trigger_rule="none_failed", dag=dag)
-
     prepare_nuclearizer_config >> run_nuclearizer
 
     backfill_burst_hk = ExternalPythonOperator(
@@ -133,7 +130,6 @@ def build_custom(dag):
         },
         dag=dag,
     )
-    backfill_burst_hk >> pass_complete
 
     prepare_comprehensive_run = ExternalPythonOperator(
         task_id="prepare_comprehensive_run",
@@ -153,7 +149,7 @@ def build_custom(dag):
         dag=dag,
     )
 
-    run_nuclearizer >> prepare_comprehensive_run >> pass_complete
+    run_nuclearizer >> prepare_comprehensive_run
 
 
 #############################################################################

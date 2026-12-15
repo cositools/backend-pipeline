@@ -19,7 +19,6 @@ sys.path.append("/home/gamma/airflow/modules")
 sys.path.append(str(Path(__file__).resolve().parent.parent))
 
 from airflow.models import Variable
-from airflow.operators.empty import EmptyOperator
 from airflow.operators.python import ExternalPythonOperator, PythonOperator
 from cosidag import COSIDAG
 
@@ -125,11 +124,6 @@ def build_custom(dag):
         dag=dag,
     )
 
-    bundle_complete = EmptyOperator(
-        task_id="bundle_complete", trigger_rule="none_failed", dag=dag,
-    )
-    [write_instrument_hk, run_nuclearizer] >> bundle_complete
-
     if Variable.get("backend_generate_auxiliary", default_var="false").strip().lower() != "true":
         return
 
@@ -174,7 +168,6 @@ def build_custom(dag):
     run_nuclearizer >> write_background
     [run_nuclearizer, write_background, write_instrument_hk] >> write_joblog
     [run_nuclearizer, write_background, write_instrument_hk, write_joblog] >> write_catalog
-    write_catalog >> bundle_complete
 
 
 #############################################################################

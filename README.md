@@ -67,8 +67,7 @@ share the science-event packet format defined by `COSI_FSW_010`.
 
 `cosidag_backend_daily` always runs `prepare_nuclearizer_run` → `nuclearizer_l0_to_l2`
 and, independently of Nuclearizer, `write_instrument_hk` (instrument housekeeping).
-Every branch ends in `bundle_complete`. Missing housekeeping inputs or incomplete
-products fail the run.
+Missing housekeeping inputs or incomplete products fail the run.
 
 ## Runtime paths
 
