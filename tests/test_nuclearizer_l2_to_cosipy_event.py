@@ -73,6 +73,19 @@ def test_invalid_reconstruction_is_rejected(tmp_path, kwargs, message):
     assert not (tmp_path / "events.fits").exists()
 
 
+def test_nonphysical_compton_event_is_skipped(tmp_path):
+    source = make_l2(tmp_path / "l2.fits")
+    with fits.open(source, mode="update") as hdus:
+        data = hdus[1].data
+        for name in data.names:
+            if name not in ("TIME", "EVENTID"):
+                data[name][1] = data[name][0]
+        data["ENERGY"][1] = (1.0, 100.0, 0.0)
+    output = convert_l2_to_events(source, tmp_path / "events.fits")
+    with fits.open(output) as hdus:
+        np.testing.assert_array_equal(hdus["EVENTS"].data["EVENTID"], [42])
+
+
 def test_existing_event_output_is_preserved(tmp_path):
     source = make_l2(tmp_path / "l2.fits")
     target = tmp_path / "events.fits"

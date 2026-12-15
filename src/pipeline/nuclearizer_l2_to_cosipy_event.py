@@ -63,7 +63,7 @@ def order_hits(events, width):
 #############################################################################
 
 def compton_angle(energy, slots, active):
-    # Returns the total energy and the Compton scattering angle phi
+    # Returns the total energy, the Compton scattering angle phi, and which events have a physical angle
     if np.any(active & (~np.isfinite(energy) | (energy <= 0))):
         raise ValueError("Active hit energies must be finite and positive")
 
@@ -73,9 +73,8 @@ def compton_angle(energy, slots, active):
 
     # Compton formula
     cos_phi = 1 - ELECTRON_MASS_KEV * (1 / scattered_energy - 1 / total_energy)
-    if np.any(~np.isfinite(cos_phi) | (cos_phi < -1) | (cos_phi > 1)):
-        raise ValueError("Compton energies give a nonphysical scattering angle")
-    return total_energy, np.arccos(cos_phi)
+    physical = np.isfinite(cos_phi) & (cos_phi >= -1) & (cos_phi <= 1)
+    return total_energy, np.arccos(np.where(physical, cos_phi, 1.0)), physical
 
 
 def scatter_direction(positions):
@@ -157,7 +156,17 @@ def convert_l2_to_events(input_file, output_file):
         energy = column_values(table, events, "ENERGY", u.keV)
         hit_counts, slots, active, order = order_hits(events, width=energy.shape[1])
         energy = np.take_along_axis(energy, order, axis=1)
-        total_energy, phi = compton_angle(energy, slots, active)
+        total_energy, phi, physical = compton_angle(energy, slots, active)
+
+        # Skip events whose energies give no scattering angle
+        if not physical.any():
+            raise ValueError("All Compton events have a nonphysical scattering angle")
+        skipped = np.count_nonzero(~physical)
+        if skipped:
+            print(f"Skipped {skipped} of {len(events)} Compton events ({100 * skipped / len(events):.2f}%) "
+                  "with a nonphysical scattering angle")
+        events, hit_counts, order = events[physical], hit_counts[physical], order[physical]
+        total_energy, phi = total_energy[physical], phi[physical]
 
         # Scattered photon direction in the detector frame
         positions = [
