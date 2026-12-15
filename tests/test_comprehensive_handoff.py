@@ -2,23 +2,26 @@
 # File    : test_comprehensive_handoff.py
 # Author  : WingYeung Ma
 # Version : 2026-11-25 - Initial version.
-# Notes   : Tests a full pass from the whole L0 file to the Comprehensive handoff.
+# Notes   : Tests the full-pass run folder and the input folder the
+#           Comprehensive pipeline watches.
 #############################################################################
 
-import json
 import sys
 from pathlib import Path
 from xml.etree import ElementTree
+
+import yaml
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from pipeline import comprehensive_handoff
 from pipeline.nuclearizer_run import prepare_nuclearizer_run
+from test_nuclearizer_l2_to_cosipy_event import make_l2
 from test_nuclearizer_run import TEMPLATE
 
 
-def test_pass_uses_the_whole_file_and_writes_handoff(tmp_path):
+def test_pass_uses_the_whole_l0_file(tmp_path):
     v2 = tmp_path / "obs/COSI_L0_obs_2026_300_apid0x0E2_v02.dat"
     v2.parent.mkdir()
     v2.write_bytes(b"l0")
@@ -36,7 +39,3 @@ def test_pass_uses_the_whole_file_and_writes_handoff(tmp_path):
     assert options.findtext("./XmlTagMeasurementLoaderL0/FileName") == str(v2)
     l2 = run_root / "L2/cs20261027ged_00_l2.fits"
     assert options.findtext("./XmlTagSaverMeasurementsFITSL2/FileName") == str(l2)
-    l2.write_bytes(b"fits")
-
-    handoff = json.loads(Path(comprehensive_handoff.write_comprehensive_handoff(v2, run_root)).read_text())
-    assert handoff == {"pass_id": "20261027_v02", "l0_file": str(v2), "l2_files": [str(l2)]}

@@ -20,10 +20,9 @@ sys.path.append(str(Path(__file__).resolve().parent.parent))
 from airflow.models import Variable
 from airflow.operators.empty import EmptyOperator
 from airflow.operators.python import ExternalPythonOperator, PythonOperator
-from airflow.operators.trigger_dagrun import TriggerDagRunOperator
 from cosidag import COSIDAG
 from pipeline.nuclearizer_run import prepare_nuclearizer_run_from_config
-from pipeline.comprehensive_handoff import prepare_pass, write_comprehensive_handoff
+from pipeline.comprehensive_handoff import prepare_pass, run_place_comprehensive_input
 from pipeline.aux_products import run_auxiliary_writer
 from pipeline.backend_image_task import backend_image_task
 
@@ -64,6 +63,15 @@ def build_custom(dag):
         default_var=str(Path(__file__).resolve().parents[2] / "config" / "nuclearizer.yaml"),
     )
     nuclearizer_staging_dir = f"{container_data_dir}/config/nuclearizer"
+
+    # Get Comprehensive Config
+    comprehensive_config = Variable.get(
+        "comprehensive_config",
+        default_var=str(Path(__file__).resolve().parents[2] / "config" / "comprehensive.yaml"),
+    )
+    comprehensive_files_dir = f"{container_data_dir}/config/comprehensive"
+    cosipy_python_path = os.getenv("EXTERNAL_PYTHON_COSIPY", "/home/gamma/envs/cosipy/bin/python")
+
     products_dir = os.getenv("COSI_PASS_PRODUCT_ROOT", f"{container_data_dir}/products/pass")
     generated_configs_dir = f"{container_data_dir}/config/backend/generated"
 
@@ -116,16 +124,9 @@ def build_custom(dag):
         shared_data_dir=container_data_dir,
     )
 
-    write_handoff = PythonOperator(
-        task_id="comprehensive_handoff",
-        python_callable=write_comprehensive_handoff,
-        op_kwargs={"l0_file": science_l0_path, "run_root": pass_run_dir},
-        dag=dag,
-    )
-
     pass_complete = EmptyOperator(task_id="pass_complete", trigger_rule="none_failed", dag=dag)
 
-    prepare_pass_dir >> prepare_nuclearizer_config >> run_nuclearizer >> write_handoff
+    prepare_pass_dir >> prepare_nuclearizer_config >> run_nuclearizer
 
     burst_hk = ExternalPythonOperator(
         task_id="burst_hk",
@@ -142,17 +143,25 @@ def build_custom(dag):
     )
     burst_hk >> pass_complete
 
-    if Variable.get("pass_trigger_comprehensive", default_var="false").strip().lower() == "true":
-        trigger_comprehensive = TriggerDagRunOperator(
-            task_id="trigger_comprehensive",
-            trigger_dag_id=Variable.get("comprehensive_dag_id", default_var="Comprehensive_GeD_v6"),
-            conf={"handoff_file": "{{ ti.xcom_pull(task_ids='comprehensive_handoff') }}"},
-            wait_for_completion=False,
-            dag=dag,
-        )
-        write_handoff >> trigger_comprehensive >> pass_complete
-    else:
-        write_handoff >> pass_complete
+    place_comprehensive_input = ExternalPythonOperator(
+        task_id="place_comprehensive_input",
+        python=cosipy_python_path,
+        python_callable=run_place_comprehensive_input,
+        expect_airflow=False,
+        op_kwargs={
+            "kwargs": {
+                "l0_file": science_l0_path,
+                "run_root": pass_run_dir,
+                "config_file": comprehensive_config,
+                "files_root": comprehensive_files_dir,
+                "data_root": container_data_dir,
+            },
+            "pipeline_root": pipeline_source_dir,
+        },
+        dag=dag,
+    )
+
+    run_nuclearizer >> place_comprehensive_input >> pass_complete
 
 
 #############################################################################

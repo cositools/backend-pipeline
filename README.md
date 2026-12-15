@@ -94,7 +94,8 @@ config/backend/generated/YYYYMMDD/<L0 filename stem>_pass_saa_intervals.csv
 backend-pipeline/
 ├── config/
 │   ├── nuclearizer.yaml          # All Nuclearizer inputs (template, calibration, geometry)
-│   └── nuclearizer/              # Template and SAA files
+│   ├── nuclearizer/              # Template and SAA files
+│   └── comprehensive.yaml        # Input set for the Comprehensive pipeline
 ├── env/                         # Image builds and Python environment
 ├── src/
 │   ├── dags/                     # Daily, fast, full-pass, and smoke-test DAGs
@@ -103,7 +104,8 @@ backend-pipeline/
 │       ├── burst_alert.py        # Alert siblings, timing, and burst windows
 │       ├── aux_products.py       # Attitude, housekeeping, catalog, and joblog
 │       ├── fastp_handoff.py      # GeD input preparation and FasTP trigger
-│       └── comprehensive_handoff.py  # Pass run folder and comprehensive handoff
+│       ├── comprehensive_handoff.py  # Pass run folder and Comprehensive input folder
+│       └── nuclearizer_l2_to_cosipy_event.py  # L2 to cosipy events
 ├── tests/
 └── README.md
 ```
@@ -121,6 +123,20 @@ make image
 cd /path/to/cosiflow/env
 ./hot_load_module.sh backend-pipeline install   # or update, after a requirements change
 ```
+
+## Backend-to-Comprehensive input
+
+The Comprehensive pipeline starts by itself when `gct/data_grbdc3_full.fits`
+appears in a new `obs/YYYY_MM/<day>/` folder. After each pass, the full-pass DAG
+(`cosidag_backend_transient`) writes that folder from `config/comprehensive.yaml`:
+
+`place_comprehensive_input` (cosipy environment), in order:
+- downloads the response, orientation and background files once from COSI's
+  Wasabi storage into `${COSI_DATA_DIR}/config/comprehensive/`, checked by MD5;
+- creates `obs/YYYY_MM/<day>/{auxil,gct,acs,bto}` and
+  `transient/YYYY_MM/<YYMMDD><pass>{u,t}/{current,previous}/{products,plots}`;
+- copies the example YAMLs and links the large files into `auxil/`;
+- writes the main config with `template_settings`;
 
 ## Backend-to-GeD handoff
 

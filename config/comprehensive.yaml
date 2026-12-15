@@ -1,0 +1,37 @@
+# comprehensive.yaml
+# Input set for the Comprehensive Transient Pipeline.
+
+# Day folder name, as in the Comprehensive pipeline's own example (obs/2028_01/280101)
+day_folder: "%y%m%d"
+
+# Example files from the Comprehensive pipeline module (pinned by its ref in site.yaml)
+example_dir: /home/gamma/airflow/modules_pool/comprehensive-transient-analysis-pipeline/examplesForTest/evt100
+example_files:
+  - ListOfTriggers.yaml
+  - externalTriggerInfos1.yaml
+  - externalTriggerInfos2.yaml
+  - externalTriggerInfos3.yaml
+  - AnomalyDetectionConfig.yaml
+  - CNNLocalizationConfig.yaml
+
+# Main config
+template: pipeline_Comprehensive_GCT.yaml
+template_settings:
+  t_range_type: parameter_range
+  t_scan_start_source: 1837506970
+  t_scan_stop_source: 1837507060
+  t_scan_start_back: 1837504500
+  t_scan_stop_back: 1837509500
+
+# Large files from COSI's Wasabi storage, downloaded once and checked by MD5
+large_files:
+  response:
+    wasabi: COSI-SMEX/develop/Data/Responses/ResponseContinuum.o3.e100_10000.b10log.s10396905069491.m2284.filtered.nonsparse.binnedimaging.imagingresponse.h5
+    md5: 7121f094be50e7bfe9b31e53015b0e85
+  orientation:
+    wasabi: COSI-SMEX/DC3/Data/Orientation/DC3_final_530km_3_month_with_slew_1sbins_GalacticEarth_SAA.ori
+    md5: b87fd41b6c28a5c0c51448ce2964e57c
+  background:
+    wasabi: COSI-SMEX/DC3/Data/Backgrounds/Ge/Total_BG_without_SAAcomponent_3months_unbinned_data_filtered_with_SAAcut.fits.gz
+    md5: 9fda5a7b15a90358abc2b886979f9fef
+    unzip: true
