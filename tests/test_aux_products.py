@@ -152,10 +152,10 @@ class TestJoblogAndCatalog(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as tmp:
             output_root = Path(tmp)
-            bundle = output_root / "20260630"
-            (bundle / "L1a").mkdir(parents=True)
+            bundle = output_root / "2026_06" / "20260630"
+            (bundle / "gct").mkdir(parents=True)
             astropy_fits.HDUList([astropy_fits.PrimaryHDU()]).writeto(
-                bundle / "L1a" / "cs20260630ged_00_l1a.fits", checksum=True,
+                bundle / "gct" / "cs20260630gct_l1a.fits", checksum=True,
             )
 
             joblog = Path(render_joblog(OBS_L0, output_root))
@@ -169,7 +169,7 @@ class TestJoblogAndCatalog(unittest.TestCase):
             with fits.open(catalog) as hdul:
                 names = list(hdul["CATALOG"].data["FILENAME"])
             # catalog covers the products AND the joblog, never itself
-            self.assertIn("L1a/cs20260630ged_00_l1a.fits", names)
+            self.assertIn("gct/cs20260630gct_l1a.fits", names)
             self.assertIn("cs20260630_joblog.html", names)
             self.assertNotIn("cs20260630_cat.fits", names)
 
@@ -202,7 +202,7 @@ class TestGenerateBkg(unittest.TestCase):
         from astropy.io import fits as afits
 
         with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp) / "20260630" / "L1a"
+            root = Path(tmp) / "2026_06" / "20260630" / "gct"
             root.mkdir(parents=True)
             
             t0 = 18_748_800.0
@@ -219,7 +219,7 @@ class TestGenerateBkg(unittest.TestCase):
             ]
             hdu = afits.BinTableHDU.from_columns(cols, name="GED_L1A")
             afits.HDUList([afits.PrimaryHDU(), hdu]).writeto(
-                root / "cs20260630ged_00_l1a.fits", checksum=True)
+                root / "cs20260630gct_l1a.fits", checksum=True)
 
             out = Path(generate_bkg(OBS_L0, tmp, timedel=10.0))
             self.assertEqual(out.name, "cs20260630all_bkg.fits")

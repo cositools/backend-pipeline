@@ -121,7 +121,7 @@ def generate_bkg(
 
     from pipeline.nuclearizer_run import nuclearizer_product_name
     bundle_dir = bundle_root(l0_info, output_root)
-    l1a_path = bundle_dir / "L1a" / nuclearizer_product_name(l0_info.observation_id, "l1a")
+    l1a_path = bundle_dir / "gct" / nuclearizer_product_name(l0_info.observation_id, "l1a")
     if not l1a_path.is_file():
         raise FileNotFoundError(f"L1a product not found for bkg feeder: {l1a_path}")
 

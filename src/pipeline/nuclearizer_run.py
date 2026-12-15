@@ -136,7 +136,8 @@ def bundle_root(info: L0FileInfo, output_root: str | Path) -> Path:
         trigger_id = sequence_id(info)
         trigger_month = f"20{trigger_id[:2]}_{trigger_id[2:4]}"
         return Path(output_root) / trigger_month / trigger_id / "current"
-    return Path(output_root) / info.observation_id
+    observation_month = info.observation_date.strftime("%Y_%m")
+    return Path(output_root) / observation_month / info.observation_id
 
 
 def work_root(info: L0FileInfo, output_root: str | Path) -> Path:
@@ -150,21 +151,12 @@ def work_root(info: L0FileInfo, output_root: str | Path) -> Path:
 # Nuclearizer Product Naming
 #############################################################################
 
-def nuclearizer_product_name(
-    observation_id: str,
-    level: str,
-    split_number: int = 0,
-    product: str = "observation",
-) -> str:
-    # Daily: csYYYYMMDDged_NN_<level>.fits. Burst: ICD csYYMMDDXXXgct_<level>.fits.
+def nuclearizer_product_name(sequence: str, level: str) -> str:
+    #csYYYYMMDDgct_<level>.fits (daily) or csYYMMDDXXXgct_<level>.fits (burst)
     normalized_level = level.lower()
     if normalized_level not in {"l1a", "l1b", "l2"}:
         raise ValueError(f"Unsupported Nuclearizer product level: {level}")
-    if split_number < 0 or split_number > 99:
-        raise ValueError("Split number must be between 0 and 99")
-    if product == "transient":
-        return f"cs{observation_id}gct_{normalized_level}.fits"
-    return f"cs{observation_id}ged_{split_number:02d}_{normalized_level}.fits"
+    return f"cs{sequence}gct_{normalized_level}.fits"
 
 
 #############################################################################
@@ -203,8 +195,6 @@ def prepare_nuclearizer_run(
     saa_file: str | Path,
     output_root: str | Path,
     generated_config_root: str | Path,
-    split_number: int = 0,
-    run_root: str | Path | None = None,
     trigger_l0_path: str | Path | None = None,
     input_paths: dict[str, str | Path] | None = None,
 ) -> str:
@@ -231,7 +221,7 @@ def prepare_nuclearizer_run(
             f"SAA interval input does not exist: {saa_intervals_path}"
         )
 
-    if l0_info.product == "transient" and not run_root:
+    if l0_info.product == "transient":
         # Burst FITS go in current/ and TRA goes in work/.
         reference_info = l0_info
         if trigger_l0_path is not None:
@@ -244,21 +234,15 @@ def prepare_nuclearizer_run(
         sequence = sequence_id(reference_info)
         l1a_dir = l1b_dir = l2_dir = bundle_root(reference_info, output_root)
         tra_dir = work_root(reference_info, output_root)
-        fits_filenames = {
-            level: nuclearizer_product_name(sequence, level, product="transient")
-            for level in ("l1a", "l1b", "l2")
-        }
-        tra_filename = f"cs{sequence}gct_l1b.tra"
     else:
-        bundle_dir = Path(run_root) if run_root else bundle_root(l0_info, output_root)
-        l1a_dir = bundle_dir / "L1a"
-        l1b_dir = tra_dir = bundle_dir / "L1b"
-        l2_dir = bundle_dir / "L2"
-        fits_filenames = {
-            level: nuclearizer_product_name(l0_info.observation_id, level, split_number)
-            for level in ("l1a", "l1b", "l2")
-        }
-        tra_filename = f"cs{l0_info.observation_id}ged_{split_number:02d}_l1b.tra"
+        # Daily and full-pass FITS go in the obs/YYYY_MM/YYYYMMDD/gct/.
+        sequence = l0_info.observation_id
+        l1a_dir = l1b_dir = l2_dir = tra_dir = bundle_root(l0_info, output_root) / "gct"
+    fits_filenames = {
+        level: nuclearizer_product_name(sequence, level)
+        for level in ("l1a", "l1b", "l2")
+    }
+    tra_filename = f"cs{sequence}gct_l1b.tra"
     for directory in (l1a_dir, l1b_dir, l2_dir, tra_dir):
         directory.mkdir(parents=True, exist_ok=True)
 
@@ -269,8 +253,7 @@ def prepare_nuclearizer_run(
 
     dated_configs_dir = Path(generated_config_root) / l0_info.observation_id
     dated_configs_dir.mkdir(parents=True, exist_ok=True)
-    config_suffix = "_pass" if run_root else ""
-    config_stem = f"{l0_info.path.stem}{config_suffix}"
+    config_stem = l0_info.path.stem
     generated_config_path = dated_configs_dir / f"{config_stem}_nuclearizer.cfg"
 
     # Copy the SAA file in the shared data directory.
@@ -339,6 +322,9 @@ def checkout_repository_file(pinned_file: dict, repositories_root: str | Path) -
     if current_commit != commit:
         subprocess.run(["git", "-C", str(checkout_dir), "fetch", "--quiet", "origin"], check=True)
         subprocess.run(["git", "-C", str(checkout_dir), "checkout", "--quiet", "--detach", commit], check=True)
+        
+        # Remove files made for the old commit, such as the absorption tables
+        subprocess.run(["git", "-C", str(checkout_dir), "clean", "-fdxq"], check=True)
 
     path = checkout_dir / pinned_file["file"]
     if not path.is_file():
@@ -356,7 +342,6 @@ def prepare_nuclearizer_run_from_config(
     staging_root: str | Path,
     output_root: str | Path,
     generated_config_root: str | Path,
-    run_root: str | Path | None = None,
     trigger_l0_path: str | Path | None = None,
 ) -> str:
     config_path = Path(nuclearizer_config)
@@ -379,7 +364,15 @@ def prepare_nuclearizer_run_from_config(
         saa_file=config_path.parent / config["saa_intervals"],
         output_root=output_root,
         generated_config_root=generated_config_root,
-        run_root=run_root,
         trigger_l0_path=trigger_l0_path,
         input_paths=input_paths,
     )
+
+
+#############################################################################
+# Nuclearizer Command
+#############################################################################
+
+def nuclearizer_command(config_file: str) -> list[str]:
+    script = Path(__file__).with_name("run_nuclearizer.sh").read_text(encoding="utf-8")
+    return ["-c", script, "run_nuclearizer", config_file]

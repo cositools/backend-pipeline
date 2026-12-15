@@ -25,7 +25,7 @@ from cosidag import COSIDAG
 
 from pipeline.aux_products import render_joblog, run_auxiliary_writer
 from pipeline.backend_image_task import backend_image_task
-from pipeline.nuclearizer_run import prepare_nuclearizer_run_from_config
+from pipeline.nuclearizer_run import nuclearizer_command, prepare_nuclearizer_run_from_config
 
 
 #############################################################################
@@ -65,7 +65,7 @@ def build_custom(dag):
     nuclearizer_staging_dir = f"{container_data_dir}/config/nuclearizer"
     products_dir = os.getenv(
         "COSI_BACKEND_PRODUCT_ROOT",
-        f"{container_data_dir}/products/ged",
+        f"{container_data_dir}/obs",
     )
     generated_configs_dir = f"{container_data_dir}/config/backend/generated"
 
@@ -88,7 +88,8 @@ def build_custom(dag):
         dag,
         task_id="nuclearizer_l0_to_l2",
         image=container_image,
-        command=["-c", "{{ ti.xcom_pull(task_ids='prepare_nuclearizer_run') }}", "-a"],
+        entrypoint="bash",
+        command=nuclearizer_command("{{ ti.xcom_pull(task_ids='prepare_nuclearizer_run') }}"),
         docker_mounts=[
             {"source": host_data_dir, "target": container_data_dir},
             {"source": host_workspace_dir, "target": host_workspace_dir, "read_only": True},

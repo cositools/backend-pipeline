@@ -21,8 +21,8 @@ from airflow.models import Variable
 from airflow.operators.empty import EmptyOperator
 from airflow.operators.python import ExternalPythonOperator, PythonOperator
 from cosidag import COSIDAG
-from pipeline.nuclearizer_run import prepare_nuclearizer_run_from_config
-from pipeline.comprehensive_handoff import prepare_pass, run_place_comprehensive_input
+from pipeline.nuclearizer_run import nuclearizer_command, prepare_nuclearizer_run_from_config
+from pipeline.comprehensive_handoff import run_place_comprehensive_input
 from pipeline.aux_products import run_auxiliary_writer
 from pipeline.backend_image_task import backend_image_task
 
@@ -72,11 +72,11 @@ def build_custom(dag):
     comprehensive_files_dir = f"{container_data_dir}/config/comprehensive"
     cosipy_python_path = os.getenv("EXTERNAL_PYTHON_COSIPY", "/home/gamma/envs/cosipy/bin/python")
 
-    products_dir = os.getenv("COSI_PASS_PRODUCT_ROOT", f"{container_data_dir}/products/pass")
+    products_dir = os.getenv("COSI_PASS_PRODUCT_ROOT", f"{container_data_dir}/obs")
     generated_configs_dir = f"{container_data_dir}/config/backend/generated"
 
     trigger_products_dir = os.getenv(
-        "COSI_TRIGGER_PRODUCT_ROOT", f"{container_data_dir}/products/trigger",
+        "COSI_TRIGGER_PRODUCT_ROOT", f"{container_data_dir}/trigger",
     )
     sdc_python_path = os.getenv("EXTERNAL_PYTHON_SDC", "/home/gamma/envs/sdc/bin/python")
     pipeline_source_dir = str(Path(__file__).resolve().parent.parent)
@@ -89,14 +89,6 @@ def build_custom(dag):
     }
 
     science_l0_path = "{{ ti.xcom_pull(task_ids='resolve_inputs', key='l0_file') }}"
-    pass_run_dir = "{{ ti.xcom_pull(task_ids='prepare_pass') }}"
-
-    prepare_pass_dir = PythonOperator(
-        task_id="prepare_pass",
-        python_callable=prepare_pass,
-        op_kwargs={"l0_file": science_l0_path, "output_root": products_dir},
-        dag=dag,
-    )
 
     prepare_nuclearizer_config = PythonOperator(
         task_id="prepare_nuclearizer_run",
@@ -107,7 +99,6 @@ def build_custom(dag):
             "staging_root": nuclearizer_staging_dir,
             "output_root": products_dir,
             "generated_config_root": generated_configs_dir,
-            "run_root": pass_run_dir,
         },
         dag=dag,
     )
@@ -116,7 +107,8 @@ def build_custom(dag):
         dag,
         task_id="nuclearizer_pass_l0_to_l2",
         image=container_image,
-        command=["-c", "{{ ti.xcom_pull(task_ids='prepare_nuclearizer_run') }}", "-a"],
+        entrypoint="bash",
+        command=nuclearizer_command("{{ ti.xcom_pull(task_ids='prepare_nuclearizer_run') }}"),
         docker_mounts=[
             {"source": host_data_dir, "target": container_data_dir},
             {"source": host_workspace_dir, "target": host_workspace_dir, "read_only": True},
@@ -126,7 +118,7 @@ def build_custom(dag):
 
     pass_complete = EmptyOperator(task_id="pass_complete", trigger_rule="none_failed", dag=dag)
 
-    prepare_pass_dir >> prepare_nuclearizer_config >> run_nuclearizer
+    prepare_nuclearizer_config >> run_nuclearizer
 
     burst_hk = ExternalPythonOperator(
         task_id="burst_hk",
@@ -151,7 +143,7 @@ def build_custom(dag):
         op_kwargs={
             "kwargs": {
                 "l0_file": science_l0_path,
-                "run_root": pass_run_dir,
+                "output_root": products_dir,
                 "config_file": comprehensive_config,
                 "files_root": comprehensive_files_dir,
                 "data_root": container_data_dir,

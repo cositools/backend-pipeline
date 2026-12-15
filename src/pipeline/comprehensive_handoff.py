@@ -2,9 +2,8 @@
 # File    : comprehensive_handoff.py
 # Author  : WingYeung Ma
 # Version : 2026-11-25 - Initial version.
-# Notes   : For each full pass, makes the folder for its L1/L2 products, then
-#           writes the pass L2 as input for the Comprehensive pipeline, which
-#           starts that pipeline.
+# Notes   : For each full pass, writes the pass L2 as input for the
+#           Comprehensive pipeline, which starts that pipeline.
 #############################################################################
 
 #############################################################################
@@ -19,22 +18,7 @@ from pathlib import Path
 
 import yaml
 
-from pipeline.nuclearizer_run import parse_l0_filename
-
-
-#############################################################################
-# Pass Run Folder
-#############################################################################
-
-def pass_run_root(l0_file: str | Path, output_root: str | Path) -> Path:
-    l0_info = parse_l0_filename(l0_file)
-    return Path(output_root) / l0_info.observation_id / f"v{l0_info.version:02d}"
-
-
-def prepare_pass(l0_file: str | Path, output_root: str | Path) -> str:
-    run_root = pass_run_root(l0_file, output_root)
-    run_root.mkdir(parents=True, exist_ok=True)
-    return str(run_root)
+from pipeline.nuclearizer_run import bundle_root, nuclearizer_product_name, parse_l0_filename
 
 
 #############################################################################
@@ -57,7 +41,7 @@ def fetch_large_files(config: dict, files_root: Path) -> None:
 
 def place_comprehensive_input(
     l0_file: str | Path,
-    run_root: str | Path,
+    output_root: str | Path,
     config_file: str | Path,
     files_root: str | Path,
     data_root: str | Path,
@@ -104,12 +88,10 @@ def place_comprehensive_input(
     (data_root / config["template"]).write_text(yaml.safe_dump(template, sort_keys=False))
 
     # Events last: the Comprehensive pipeline starts when this file appears
-    l2_files = sorted((Path(run_root) / "L2").glob("*_l2.fits"))
-    if len(l2_files) != 1:
-        raise ValueError(f"expected one L2 file in {Path(run_root) / 'L2'}, found {l2_files}")
+    l2_file = bundle_root(l0_info, output_root) / "gct" / nuclearizer_product_name(l0_info.observation_id, "l2")
     events_path = day_dir / "gct" / "data_grbdc3_full.fits"
     temporary_path = events_path.with_name(events_path.name + ".tmp")
-    convert_l2_to_events(l2_files[0], temporary_path)
+    convert_l2_to_events(l2_file, temporary_path)
     temporary_path.rename(events_path)
     return str(events_path)
 

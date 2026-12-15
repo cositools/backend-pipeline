@@ -104,11 +104,11 @@ class BackendOperationTests(unittest.TestCase):
     def test_product_name_uses_archive_convention(self) -> None:
         self.assertEqual(
             nuclearizer_product_name("20270705", "L1A"),
-            "cs20270705ged_00_l1a.fits",
+            "cs20270705gct_l1a.fits",
         )
         self.assertEqual(
-            nuclearizer_product_name("20270705", "L2", split_number=4),
-            "cs20270705ged_04_l2.fits",
+            nuclearizer_product_name("270705000", "L2"),
+            "cs270705000gct_l2.fits",
         )
 
     def test_prepare_run_renders_all_runtime_paths(self) -> None:
@@ -260,23 +260,11 @@ class BackendOperationTests(unittest.TestCase):
             )
 
             self.assertTrue(Path(generated_path).is_file())
-            daily_config = Path(generated_path).read_bytes()
-            pass_config_path = Path(prepare_nuclearizer_run(
-                l0_file=l0_path,
-                template_config=template_path,
-                saa_file=saa_path,
-                output_root=root / "products",
-                generated_config_root=root / "configs",
-                run_root=root / "pass/20270705/v01",
-            ))
-            self.assertNotEqual(pass_config_path, Path(generated_path))
-            self.assertTrue(pass_config_path.name.endswith("_pass_nuclearizer.cfg"))
-            self.assertEqual(Path(generated_path).read_bytes(), daily_config)
-            pass_l2 = ElementTree.parse(pass_config_path).findtext(
+            l2_path = ElementTree.parse(generated_path).findtext(
                 "./ModuleOptions/XmlTagSaverMeasurementsFITSL2/FileName"
             )
             self.assertEqual(
-                pass_l2, str(root / "pass/20270705/v01/L2/cs20270705ged_00_l2.fits")
+                l2_path, str(root / "products/2027_07/20270705/gct/cs20270705gct_l2.fits")
             )
 
     def test_prepare_run_accepts_ancillary_observation_apid(self) -> None:

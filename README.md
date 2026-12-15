@@ -11,9 +11,9 @@ BRTS L0 file
   -> parse ICD filename and UTC day
   -> generate a run-specific Nuclearizer config
   -> run Nuclearizer once
-  -> csYYYYMMDDged_00_l1a.fits
-  -> csYYYYMMDDged_00_l1b.fits
-  -> csYYYYMMDDged_00_l2.fits
+  -> obs/YYYY_MM/YYYYMMDD/gct/csYYYYMMDDgct_l1a.fits
+  -> obs/YYYY_MM/YYYYMMDD/gct/csYYYYMMDDgct_l1b.fits
+  -> obs/YYYY_MM/YYYYMMDD/gct/csYYYYMMDDgct_l2.fits
 ```
 
 All Nuclearizer inputs are listed in `config/nuclearizer.yaml`:
@@ -22,6 +22,10 @@ All Nuclearizer inputs are listed in `config/nuclearizer.yaml`:
   (`resource/calibration/COSISMEX/payload`);
 - the geometry (`massmodel-cosi-payload`) and Revan settings (`massmodel-cosi-dc3`
   `Testing/Revan.cfg`), each from a repository at a pinned commit.
+
+Nuclearizer runs through `src/pipeline/run_nuclearizer.sh`. It runs from the
+geometry folder, because Geomega reads the absorption tables from `./absorptions`
+of the working directory, and makes those tables with cosima the first time.
 
 To change an input, edit that file, commit, and update the module ref in the
 COSIflow `site.yaml`. The Airflow Variable `nuclearizer_config` can point a DAG
@@ -76,16 +80,14 @@ The Airflow service requires:
 | `COSI_HOST_DATA_ROOT` | `${COSI_WORKSPACE}/COSI-SDC/data` |
 | `COSI_TRANSIENT_DIR` | `${COSI_DATA_DIR}/l0/transient` |
 | `COSI_OBS_DIR` | `${COSI_DATA_DIR}/l0/obs` |
-| `COSI_BACKEND_PRODUCT_ROOT` | `${COSI_DATA_DIR}/products/ged` |
-| `COSI_TRIGGER_PRODUCT_ROOT` | `${COSI_DATA_DIR}/products/trigger` |
-| `COSI_PASS_PRODUCT_ROOT` | `${COSI_DATA_DIR}/products/pass` |
+| `COSI_BACKEND_PRODUCT_ROOT` | `${COSI_DATA_DIR}/obs` |
+| `COSI_TRIGGER_PRODUCT_ROOT` | `${COSI_DATA_DIR}/trigger` |
+| `COSI_PASS_PRODUCT_ROOT` | `${COSI_DATA_DIR}/obs` |
 
 ```text
 config/nuclearizer/repositories/<repo>/
 config/backend/generated/YYYYMMDD/<L0 filename stem>_nuclearizer.cfg
 config/backend/generated/YYYYMMDD/<L0 filename stem>_saa_intervals.csv
-config/backend/generated/YYYYMMDD/<L0 filename stem>_pass_nuclearizer.cfg
-config/backend/generated/YYYYMMDD/<L0 filename stem>_pass_saa_intervals.csv
 ```
 
 ## Layout
