@@ -33,5 +33,5 @@ large_files:
     md5: b87fd41b6c28a5c0c51448ce2964e57c
   background:
     wasabi: COSI-SMEX/DC3/Data/Backgrounds/Ge/Total_BG_without_SAAcomponent_3months_unbinned_data_filtered_with_SAAcut.fits.gz
-    md5: 9fda5a7b15a90358abc2b886979f9fef
+    md5: 35aa0ee45e39aebd4b609048c7d69429
     unzip: true
