@@ -2,22 +2,18 @@
 # File    : test_comprehensive_handoff.py
 # Author  : WingYeung Ma
 # Version : 2026-11-25 - Initial version.
-# Notes   : Tests the full-pass run folder and the input folder the
-#           Comprehensive pipeline watches.
+# Notes   : Tests the full-pass run folder.
 #############################################################################
 
 import sys
 from pathlib import Path
 from xml.etree import ElementTree
 
-import yaml
-
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from pipeline import comprehensive_handoff
 from pipeline.nuclearizer_run import prepare_nuclearizer_run
-from test_nuclearizer_l2_to_cosipy_event import make_l2
 from test_nuclearizer_run import TEMPLATE
 
 
