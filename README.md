@@ -66,7 +66,7 @@ share the science-event packet format defined by `COSI_FSW_010`.
 ## Basic L0-to-L2 run
 
 `cosidag_backend_daily` always runs `prepare_nuclearizer_run` → `nuclearizer_l0_to_l2`
-and, independently of Nuclearizer, `instr_hk_generate` (instrument housekeeping).
+and, independently of Nuclearizer, `write_instrument_hk` (instrument housekeeping).
 Every branch ends in `bundle_complete`. Missing housekeeping inputs or incomplete
 products fail the run.
 
@@ -132,7 +132,7 @@ The Comprehensive pipeline starts by itself when `gct/data_grbdc3_full.fits`
 appears in a new `obs/YYYY_MM/<day>/` folder. After each pass, the full-pass DAG
 (`cosidag_backend_transient`) writes that folder from `config/comprehensive.yaml`:
 
-`place_comprehensive_input` (cosipy environment), in order:
+`prepare_comprehensive_run` (cosipy environment), in order:
 - downloads the response, orientation and background files once from COSI's
   Wasabi storage into `${COSI_DATA_DIR}/config/comprehensive/`, checked by MD5;
 - creates `obs/YYYY_MM/<day>/{auxil,gct,acs,bto}` and
@@ -146,7 +146,7 @@ Only the burst DAG (`cosidag_backend_fast`) hands off, and it always does:
 every burst with L2 goes to the FasTP GeD localization.
 
 ```text
-Nuclearizer, prepare_burst_window, att_generate -> prepare_ged_inputs
+Nuclearizer, prepare_burst_window, write_attitude -> prepare_ged_inputs
                                         -> trigger_fast_transient_analysis
                                         -> cosidag_GeD_prepared (FasTP)
 ```

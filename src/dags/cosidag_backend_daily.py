@@ -111,8 +111,8 @@ def build_custom(dag):
         "COSI_HK_STRIP_MAP": os.getenv("COSI_HK_STRIP_MAP", ""),
     }
 
-    instr_hk_generate = ExternalPythonOperator(
-        task_id="instr_hk_generate",
+    write_instrument_hk = ExternalPythonOperator(
+        task_id="write_instrument_hk",
         python=sdc_python_path,
         python_callable=run_auxiliary_writer,
         expect_airflow=False,
@@ -128,13 +128,13 @@ def build_custom(dag):
     bundle_complete = EmptyOperator(
         task_id="bundle_complete", trigger_rule="none_failed", dag=dag,
     )
-    [instr_hk_generate, run_nuclearizer] >> bundle_complete
+    [write_instrument_hk, run_nuclearizer] >> bundle_complete
 
     if Variable.get("backend_generate_auxiliary", default_var="false").strip().lower() != "true":
         return
 
-    bkg_generate = ExternalPythonOperator(
-        task_id="bkg_generate",
+    write_background = ExternalPythonOperator(
+        task_id="write_background",
         python=sdc_python_path,
         python_callable=run_auxiliary_writer,
         expect_airflow=False,
@@ -148,16 +148,16 @@ def build_custom(dag):
         dag=dag,
     )
 
-    joblog_render = PythonOperator(
-        task_id="joblog_render",
+    write_joblog = PythonOperator(
+        task_id="write_joblog",
         python_callable=render_joblog,
         op_kwargs=bundle_inputs,
         trigger_rule="all_done",
         dag=dag,
     )
 
-    catfile_generate = ExternalPythonOperator(
-        task_id="catfile_generate",
+    write_catalog = ExternalPythonOperator(
+        task_id="write_catalog",
         python=sdc_python_path,
         python_callable=run_auxiliary_writer,
         expect_airflow=False,
@@ -171,10 +171,10 @@ def build_custom(dag):
         dag=dag,
     )
 
-    run_nuclearizer >> bkg_generate
-    [run_nuclearizer, bkg_generate, instr_hk_generate] >> joblog_render
-    [run_nuclearizer, bkg_generate, instr_hk_generate, joblog_render] >> catfile_generate
-    catfile_generate >> bundle_complete
+    run_nuclearizer >> write_background
+    [run_nuclearizer, write_background, write_instrument_hk] >> write_joblog
+    [run_nuclearizer, write_background, write_instrument_hk, write_joblog] >> write_catalog
+    write_catalog >> bundle_complete
 
 
 #############################################################################

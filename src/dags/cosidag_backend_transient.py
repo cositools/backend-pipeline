@@ -120,8 +120,8 @@ def build_custom(dag):
 
     prepare_nuclearizer_config >> run_nuclearizer
 
-    burst_hk = ExternalPythonOperator(
-        task_id="burst_hk",
+    backfill_burst_hk = ExternalPythonOperator(
+        task_id="backfill_burst_hk",
         python=sdc_python_path,
         python_callable=run_auxiliary_writer,
         expect_airflow=False,
@@ -133,10 +133,10 @@ def build_custom(dag):
         },
         dag=dag,
     )
-    burst_hk >> pass_complete
+    backfill_burst_hk >> pass_complete
 
-    place_comprehensive_input = ExternalPythonOperator(
-        task_id="place_comprehensive_input",
+    prepare_comprehensive_run = ExternalPythonOperator(
+        task_id="prepare_comprehensive_run",
         python=cosipy_python_path,
         python_callable=run_place_comprehensive_input,
         expect_airflow=False,
@@ -153,7 +153,7 @@ def build_custom(dag):
         dag=dag,
     )
 
-    run_nuclearizer >> place_comprehensive_input >> pass_complete
+    run_nuclearizer >> prepare_comprehensive_run >> pass_complete
 
 
 #############################################################################

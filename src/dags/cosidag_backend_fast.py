@@ -63,8 +63,8 @@ def build_custom(dag):
     }
 
     trigger_l0_path = "{{ ti.xcom_pull(task_ids='resolve_inputs', key='trigger_file') }}"
-    events_l0_path = "{{ ti.xcom_pull(task_ids='check_sibling_files', key='events_file') }}"
-    attitude_l0_path = "{{ ti.xcom_pull(task_ids='check_sibling_files', key='attitude_file') }}"
+    events_l0_path = "{{ ti.xcom_pull(task_ids='wait_for_alert_files', key='events_file') }}"
+    attitude_l0_path = "{{ ti.xcom_pull(task_ids='wait_for_alert_files', key='attitude_file') }}"
 
     sdc_python_path = os.getenv("EXTERNAL_PYTHON_SDC", "/home/gamma/envs/sdc/bin/python")
     pipeline_source_dir = str(Path(__file__).resolve().parent.parent)
@@ -76,7 +76,7 @@ def build_custom(dag):
     }
 
     sibling_files = PythonSensor(
-        task_id="check_sibling_files",
+        task_id="wait_for_alert_files",
         python_callable=check_sibling_files,
         op_kwargs={"trigger_l0_path": trigger_l0_path},
         poke_interval=5,
@@ -93,10 +93,10 @@ def build_custom(dag):
             "output_root": trigger_products_dir,
             "alert_files": {
                 "trigger_file": trigger_l0_path,
-                "livetime_file": "{{ ti.xcom_pull(task_ids='check_sibling_files', key='livetime_file') }}",
+                "livetime_file": "{{ ti.xcom_pull(task_ids='wait_for_alert_files', key='livetime_file') }}",
                 "attitude_file": attitude_l0_path,
                 "events_file": events_l0_path,
-                "acs_file": "{{ ti.xcom_pull(task_ids='check_sibling_files', key='acs_file') }}",
+                "acs_file": "{{ ti.xcom_pull(task_ids='wait_for_alert_files', key='acs_file') }}",
             },
         },
         dag=dag,
@@ -104,7 +104,7 @@ def build_custom(dag):
     )
 
     attitude = ExternalPythonOperator(
-        task_id="att_generate",
+        task_id="write_attitude",
         python=sdc_python_path,
         python_callable=run_auxiliary_writer,
         expect_airflow=False,
@@ -158,13 +158,13 @@ def build_custom(dag):
         upstream_tasks=[burst_window, attitude],
         burst_inputs_template=(
             "{{ {'window': ti.xcom_pull(task_ids='prepare_burst_window'),"
-            " 'attitude_file': ti.xcom_pull(task_ids='att_generate')} | tojson }}"
+            " 'attitude_file': ti.xcom_pull(task_ids='write_attitude')} | tojson }}"
         ),
         station_settings_path=os.getenv("COSI_TRANSIENT_GED_INPUTS", ""),
     )
 
     joblog = PythonOperator(
-        task_id="joblog_render",
+        task_id="write_joblog",
         python_callable=render_joblog,
         op_kwargs={"l0_file": trigger_l0_path, "output_root": trigger_products_dir},
         trigger_rule="all_done",
@@ -173,7 +173,7 @@ def build_custom(dag):
     )
 
     catalog = ExternalPythonOperator(
-        task_id="catfile_generate",
+        task_id="write_catalog",
         python=sdc_python_path,
         python_callable=run_auxiliary_writer,
         expect_airflow=False,

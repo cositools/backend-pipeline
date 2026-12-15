@@ -54,6 +54,10 @@ def backend_image_task(dag, task_id, image, command, entrypoint=None, docker_mou
         from airflow.providers.cncf.kubernetes.operators.pod import KubernetesPodOperator
         from kubernetes.client import models as k8s
 
+        # pendulum 3.0.0 crashes on the unnamed local time zone in the COSIflow image
+        # Temp fix until cosiflow fixed it TODO:remove when fixed
+        os.environ.setdefault("TZ", "UTC")
+
         # Run the pod as the same user and group as this Airflow task (cosi_pipeline on the cluster)
         security_context = k8s.V1PodSecurityContext(
             run_as_user=os.getuid(),

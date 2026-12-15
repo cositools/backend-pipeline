@@ -58,7 +58,7 @@ def test_fast_claims_only_trigger_and_resolves_siblings_in_a_sensor():
     sensor = next(n for n in ast.walk(tree) if isinstance(n, ast.Call)
                   and getattr(n.func, "id", "") == "PythonSensor")
     options = {k.arg: k.value for k in sensor.keywords}
-    assert ast.literal_eval(options["task_id"]) == "check_sibling_files"
+    assert ast.literal_eval(options["task_id"]) == "wait_for_alert_files"
     assert ast.literal_eval(options["timeout"]) == 600
     assert ast.literal_eval(options["mode"]) == "reschedule"
     assert ast.literal_eval(kw["auto_retrig"]) is True
