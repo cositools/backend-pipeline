@@ -18,8 +18,9 @@ example_files:
 template: pipeline_Comprehensive_GCT.yaml
 template_settings:
   t_range_type: parameter_range
-  t_scan_start_source: 1837506970
-  t_scan_stop_source: 1837507060
+  # TEMP: +69 s
+  t_scan_start_source: 1837507039
+  t_scan_stop_source: 1837507129
   t_scan_start_back: 1837504500
   t_scan_stop_back: 1837509500
 
