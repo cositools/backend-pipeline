@@ -7,10 +7,8 @@
 #############################################################################
 
 import struct
-import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 from pipeline.burst_alert import GPS_EPOCH_UNIX, GPS_MINUS_UTC_S, prepare_burst_window   
 
 T0_GPS = 1504360800  # 2027-09-07 14:00:00 UTC

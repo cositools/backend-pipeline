@@ -11,6 +11,7 @@
 #############################################################################
 
 import os
+from pathlib import Path
 
 
 #############################################################################
@@ -21,17 +22,17 @@ def prepare_ged_inputs(
     nuclearizer_config_path,
     run_settings_json,
     station_settings_path,
-    sdc_source_dir,
     fastp_source_dir,
     dag_id,
     run_id,
     burst_inputs_json="null",
+    pipeline_source_dir="",
 ):
-    
     import hashlib
     import json
     from pathlib import Path
     import sys
+    import tempfile
     import xml.etree.ElementTree as ElementTree
 
     import yaml
@@ -68,18 +69,26 @@ def prepare_ged_inputs(
     if not l2_path.is_absolute():
         l2_path = Path(nuclearizer_config_path).resolve().parent / l2_path
 
-    sys.path.insert(0, sdc_source_dir)
     sys.path.insert(0, fastp_source_dir)
-    from Scripts.prepare_ged import prepare_ged
+    if pipeline_source_dir:
+        sys.path.insert(0, pipeline_source_dir)
+    from pipeline.nuclearizer_l2_to_cosipy_event import convert_l2_to_events
+    from pipeline.ged_preparation import prepare_ged
     from ged_functions import validate_prepared_inputs
 
     work_dir = l2_path.parent.parent
     if l2_path.parent.name == "current":
         work_dir = work_dir / "work"
 
-    localization_run_id = "backend__" + hashlib.sha256(f"{dag_id}/{run_id}".encode()).hexdigest()
+    parent_run = f"{dag_id}/{run_id}"
+    localization_run_id = "backend__" + hashlib.sha256(parent_run.encode()).hexdigest()
     prepared_inputs_dir = work_dir / "fast_ged" / localization_run_id
-    prepared_config_path = prepare_ged(l2_path, prepared_inputs_dir, settings)
+
+    # Convert the L2 to cosipy events in a new folder
+    prepared_inputs_dir.mkdir(parents=True, exist_ok=True)
+    events_dir = Path(tempfile.mkdtemp(prefix="events_", dir=prepared_inputs_dir))
+    events_path = convert_l2_to_events(l2_path, events_dir / "events_all.fits")
+    prepared_config_path = prepare_ged(events_path, prepared_inputs_dir, settings)
     validate_prepared_inputs(prepared_config_path)
     return {"config_path": str(prepared_config_path), "run_id": localization_run_id}
 
@@ -107,7 +116,6 @@ def create_ged_localization_tasks(
             "nuclearizer_config_path": "{{ ti.xcom_pull(task_ids='prepare_nuclearizer_run') }}",
             "run_settings_json": "{{ dag_run.conf.get('ged') | tojson }}",
             "station_settings_path": station_settings_path or "",
-            "sdc_source_dir": os.getenv("COSI_SDC_ROOT", "/home/gamma/airflow/modules_pool_sdc"),
             "fastp_source_dir": os.getenv(
                 "FAST_GRB_LIB_DIR",
                 "/home/gamma/airflow/pipeline/fast-transient-analysis-pipeline.cfmodule/fast_transient_pipeline",
@@ -115,6 +123,8 @@ def create_ged_localization_tasks(
             "dag_id": "{{ dag.dag_id }}",
             "run_id": "{{ run_id }}",
             "burst_inputs_json": burst_inputs_template or "null",
+            # backend-pipeline src, for GeD preparation and the L2 converter
+            "pipeline_source_dir": str(Path(__file__).resolve().parent.parent),
         },
         trigger_rule="none_failed_min_one_success" if upstream_tasks else "all_success",
         dag=dag,

@@ -1,0 +1,8 @@
+# attitude.yaml
+
+# FD predicted ephemeris (EPHPRE5): spacecraft position and velocity
+ephemeris_file: /disks/cosi/moc/products/predictive/COSI.2027_239.EPHPRE5_SSL.txt
+
+# SAA intervals for IN_SAA: use the first existing file, CSV then DUREVT. At least one file is required.
+saa_file:
+durevt_file: /disks/cosi/moc/products/predictive/COSI.2027_239.DUREVT-2.txt

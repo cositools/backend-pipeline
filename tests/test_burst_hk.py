@@ -7,16 +7,13 @@
 #############################################################################
 
 import json
-import sys
 from pathlib import Path
 
 import pytest
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
-
 from pipeline import aux_products  # noqa: E402
 
-icd_hk = pytest.importorskip("auxiliary.src.instr_hk.icd_hk")
+from pipeline.auxiliary import housekeeping as icd_hk
 
 
 def burst(root, trigger, tstart, tstop, done=False):

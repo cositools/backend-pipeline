@@ -2,323 +2,284 @@
 # File    : test_aux_products.py
 # Author  : WingYeung Ma
 # Version : 2026-08-11 - Initial version.
-# Notes   : Tests auxiliary bundle tasks (attitude failures, joblog,
-#           catalog). Requires auxiliary + astropy (COSI-SDC shared
-#           venv provides both).
-#############################################################################
-
-#############################################################################
-# Imports
+# Notes   : Auxiliary task validation, FITS output, and external Python runner.
 #############################################################################
 
 import binascii
 import calendar
-import struct
 import os
+import struct
+import subprocess
 import sys
-import tempfile
-import unittest
-from unittest.mock import patch
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from unittest.mock import patch
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
-
-COSI_SDC_ROOT = str(Path(__file__).resolve().parents[3] / "COSI-SDC")
-os.environ.setdefault("COSI_SDC_ROOT", COSI_SDC_ROOT)
-sys.path.insert(0, os.environ["COSI_SDC_ROOT"])
-
-COSI_SDC_TOOLS_DIR = str(Path(__file__).resolve().parents[4] / "sdc" / "Tools")
-os.environ.setdefault("COSI_SDC_TOOLS_DIR", COSI_SDC_TOOLS_DIR)
+import numpy as np
+import pytest
+from astropy.io import fits
 
 from pipeline.aux_products import (
-    generate_attitude,
-    generate_bkg,
-    generate_catfile,
-    generate_instr_hk,
-    render_joblog,
-    run_auxiliary_writer,
+    generate_attitude, generate_bkg, generate_catfile, generate_instr_hk,
+    render_joblog, run_auxiliary_writer,
 )
+from pipeline.auxiliary import attitude, fitsbase, housekeeping
 
+ROOT = Path(__file__).resolve().parents[1]
 OBS_L0 = "COSI_L0_obs_2026_181_apid0x0E2_v01.dat"
 TRANSIENT_L0 = "COSI_L0_transient_alert3_2026_181_apid0x0DD_v01.dat"
-T0_UNIX = calendar.timegm((2026, 6, 30, 0, 0, 0))   # trigger ID 260630000
+T0_UNIX = calendar.timegm((2026, 6, 30, 0, 0, 0))
+T0_MISSION = T0_UNIX - fitsbase.MISSION_EPOCH_UNIX
+CTM = Path(os.getenv("COSI_TEST_CTM_FILE", Path.home() / "Downloads/COSI_FSW_014_CTM_HKP_COSIfest.xlsx"))
+STRIP_MAP = Path(os.getenv("COSI_TEST_STRIP_MAP", Path.home() / "Downloads/strip-map-FM-payload.map"))
 
 
-def write_trigger(folder, t0_unix=T0_UNIX):
-    gps = t0_unix - 315964800 + 18
-    data = struct.pack(">IIII", gps, 0, gps, 0)
-    packet = struct.pack(">HHH", 0x08DA, 0xC000, len(data) - 1) + data
-    content = struct.pack(">IHHIII", 0x434F5349, 1, 0x0DA, t0_unix, t0_unix, 1) + packet
-    (Path(folder) / TRANSIENT_L0.replace("0x0DD", "0x0DA")).write_bytes(
-        content + struct.pack(">H", binascii.crc_hqx(content, 0xFFFF)))
+def write_l0(path, apid, payloads, unix=T0_UNIX):
+    packets = b"".join(struct.pack(">HHH", 0x0800 | apid, 0xC000 | i, len(data) - 1) + data
+                       for i, data in enumerate(payloads))
+    content = struct.pack(">IHHIII", 0x434F5349, 1, apid, unix, unix + 1, len(payloads)) + packets
+    path.write_bytes(content + struct.pack(">H", binascii.crc_hqx(content, 0xFFFF)))
+    return path
+
+
+def write_trigger(folder):
+    gps = T0_UNIX - 315964800 + 18
+    write_l0(folder / TRANSIENT_L0.replace("0x0DD", "0x0DA"), 0x0DA,
+             [struct.pack(">IIII", gps, 0, gps, 0)])
+
+
+@pytest.fixture
+def attitude_inputs(tmp_path):
+    write_trigger(tmp_path)
+    dc = write_l0(tmp_path / TRANSIENT_L0.replace("0x0DD", "0x0DC"), 0x0DC,
+                  [struct.pack(">III4f", T0_UNIX + 1, 0, T0_UNIX, 0., 0., 0., 1.)])
+    fd = tmp_path / "fd.csv"
+    # Straight motion with matching positions and velocities.
+    fd.write_text("\n".join(f"{T0_MISSION + dt},7e6,{7545 * dt},0,0,7545,0" for dt in (-1, 1)))
+    start = datetime.fromtimestamp(T0_UNIX, timezone.utc)
+    stop = start + timedelta(seconds=1)
+    durevt = tmp_path / "saa.DUREVT.txt"
+    durevt.write_text(
+        "SAA-South-Atlantic-Anomaly\n"
+        '"Start Time (UTC)","Start Orbit","Stop Time (UTC)","Stop Orbit","Duration [min]"\n'
+        f"{start:%Y/%j %H:%M:%S}.000,1,{stop:%Y/%j %H:%M:%S}.000,1,0.017\n")
+    (tmp_path / "saa.csv").write_text(f"start,stop\n{T0_MISSION},{T0_MISSION + 1}\n")
+    return dict(attitude_l0_path=dc, ephemeris_path=fd, saa_path=durevt)
+
+
+@pytest.fixture
+def hk_inputs(tmp_path):
+    ctm, strip_map = tmp_path / "ctm.xlsx", tmp_path / "strip.map"
+    ctm.touch()
+    strip_map.touch()
+    return dict(ctm_file=ctm, strip_map=strip_map)
+
+
+#############################################################################
+# Validation and External Python Runner
+#############################################################################
+
+@pytest.mark.parametrize("writer,l0,kwargs,message", [
+    (generate_attitude, OBS_L0, {}, "transient-alert runs"),
+    (generate_attitude, TRANSIENT_L0, {}, "ephemeris not configured"),
+    (generate_attitude, TRANSIENT_L0, {"ephemeris_path": "fd.csv"}, "SAA intervals not configured"),
+    (generate_bkg, TRANSIENT_L0, {}, "daily-bundle"),
+    (generate_instr_hk, TRANSIENT_L0, {}, "daily-bundle"),
+    (generate_instr_hk, OBS_L0, {}, "not configured"),
+])
+def test_invalid_task_inputs(tmp_path, writer, l0, kwargs, message):
+    with pytest.raises(ValueError, match=message):
+        writer(l0, tmp_path, **kwargs)
+
+
+def test_required_attitude_failure_reaches_external_runner(tmp_path):
+    with pytest.raises(ValueError, match="not configured"):
+        run_auxiliary_writer("generate_attitude",
+                             dict(reference_l0_path=TRANSIENT_L0, output_root=tmp_path),
+                             str(ROOT / "src"), {})
+
+
+def test_external_runner_without_sdc_checkout(tmp_path):
+    tools = os.getenv("COSI_SDC_TOOLS_DIR") or str(ROOT.parents[2] / "sdc/Tools")
+    environment = dict(os.environ, PYTHONPATH=f"{ROOT / 'src'}{os.pathsep}{tools}")
+    environment.pop("COSI_SDC_ROOT", None)
+    script = """
+import sys
+from pathlib import Path
+from pipeline.auxiliary import attitude, background, catalog, housekeeping, joblog
+from pipeline.aux_products import run_auxiliary_writer
+
+assert housekeeping.ICD_HEADERS
+kwargs = {"l0_file": sys.argv[1], "output_root": sys.argv[2]}
+for name in ("render_joblog", "generate_catfile"):
+    assert Path(run_auxiliary_writer(name, kwargs, sys.argv[3], {})).is_file()
+"""
+    result = subprocess.run(
+        [sys.executable, "-c", script, OBS_L0, str(tmp_path), str(ROOT / "src")],
+        cwd=tmp_path, env=environment, capture_output=True, text=True)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert list(tmp_path.rglob("*_joblog.html"))
+    assert list(tmp_path.rglob("*_cat.fits"))
 
 
 #############################################################################
 # Attitude Task
 #############################################################################
 
-class TestGenerateAttitude(unittest.TestCase):
+@pytest.mark.parametrize("csv_exists,durevt_exists,expected", [
+    (True, False, "saa.csv"), (False, True, "saa.DUREVT.txt"),
+    (True, True, "saa.csv"), (False, False, None),
+])
+def test_attitude_uses_available_saa_source(tmp_path, attitude_inputs, csv_exists, durevt_exists, expected):
+    for name, exists in (("saa.csv", csv_exists), ("saa.DUREVT.txt", durevt_exists)):
+        if not exists:
+            (tmp_path / name).unlink()
+    config = tmp_path / "attitude.yaml"
+    config.write_text(f"ephemeris_file: {attitude_inputs['ephemeris_path']}\n"
+                      f"saa_file: {tmp_path / 'saa.csv'}\ndurevt_file: {tmp_path / 'saa.DUREVT.txt'}\n")
+    kwargs = dict(attitude_l0_path=attitude_inputs["attitude_l0_path"], attitude_config=config)
+    if expected is None:
+        with pytest.raises(FileNotFoundError, match="SAA interval files not found"):
+            generate_attitude(tmp_path / TRANSIENT_L0, tmp_path, **kwargs)
+    else:
+        with patch.object(attitude, "generate", return_value=tmp_path / "att.fits") as writer:
+            generate_attitude(tmp_path / TRANSIENT_L0, tmp_path, **kwargs)
+        assert writer.call_args.kwargs["saa_path"] == str(tmp_path / expected)
 
-    def setUp(self):
-        self.env = patch.dict(os.environ, {"COSI_ATT_L0_FILE": "", "COSI_FD_EPHEMERIS_FILE": ""})
-        self.env.start()
-        self.addCleanup(self.env.stop)
 
-    def test_daily_run_rejects_attitude(self):
-        with self.assertRaises(ValueError) as ctx:
-            generate_attitude(OBS_L0, "/tmp/out")
-        self.assertIn("transient-alert runs", str(ctx.exception))
+@pytest.mark.parametrize("source", ["direct", "durevt_file", "saa_file"])
+def test_transient_attitude_output(tmp_path, attitude_inputs, source):
+    kwargs = attitude_inputs.copy()
+    if source == "direct":
+        kwargs.pop("attitude_l0_path")   # Find the matching DC file automatically.
+    else:
+        saa = tmp_path / "saa.csv" if source == "saa_file" else kwargs["saa_path"]
+        config = tmp_path / "attitude.yaml"
+        config.write_text(f"ephemeris_file: {kwargs['ephemeris_path']}\n{source}: {saa}\n")
+        kwargs = dict(attitude_l0_path=kwargs["attitude_l0_path"], attitude_config=config)
+    output = Path(generate_attitude(tmp_path / TRANSIENT_L0, tmp_path / "products", **kwargs))
+    assert output == tmp_path / "products/2026_06/260630000/current/cs260630000_att.fits"
+    with fits.open(output, checksum=True) as hdus:
+        assert [h.name for h in hdus] == ["PRIMARY", "SC_DATA"]
+        assert hdus["SC_DATA"].data["START"].tolist() == [T0_MISSION]
+        assert hdus["SC_DATA"].data["SC_POSITION"].tolist() == [[7e6, 0, 0]]
+        assert hdus["SC_DATA"].data["IN_SAA"].tolist() == [True]
 
-    def test_unconfigured_feeds_fail(self):
-        with self.assertRaises(ValueError) as ctx:
-            generate_attitude(TRANSIENT_L0, "/tmp/out")
-        self.assertIn("not configured", str(ctx.exception))
 
-    def test_missing_matching_dc_fails(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            fd = Path(tmp) / "fd.csv"
-            fd.touch()
-            for name in ("COSI_L0_transient_alert4_2026_181_apid0x0DC_v01.dat",
-                         "COSI_L0_transient_alert3_2026_182_apid0x0DC_v01.dat"):
-                (Path(tmp) / name).touch()
-            with self.assertRaises(FileNotFoundError) as ctx:
-                generate_attitude(Path(tmp) / TRANSIENT_L0, tmp, ephemeris_path=fd)
-            self.assertIn("no APID 0x0DC", str(ctx.exception))
+@pytest.mark.parametrize("name,message", [
+    ("attitude_l0_path", "attitude L0"),
+    ("ephemeris_path", "FD ephemeris"),
+    ("saa_path", "SAA interval"),
+])
+def test_missing_attitude_input_fails(tmp_path, attitude_inputs, name, message):
+    attitude_inputs[name] = tmp_path / "missing"
+    with pytest.raises(FileNotFoundError, match=message):
+        generate_attitude(tmp_path / TRANSIENT_L0, tmp_path, **attitude_inputs)
 
-    def test_required_attitude_failure_reaches_external_runner(self):
-        # Missing ephemeris must raise an error, rather than exit with the skip code.
-        with self.assertRaisesRegex(ValueError, "not configured"):
-            run_auxiliary_writer(
-                "generate_attitude",
-                {"reference_l0_path": TRANSIENT_L0, "output_root": "/tmp/out"},
-                str(Path(__file__).resolve().parents[1] / "src"),
-                {},
-            )
 
-    def test_transient_run_generates_from_dc_l0(self):
-        from astropy.io import fits
-        from auxiliary.src import fitsbase
-
-        trigger = calendar.timegm((2026, 6, 30, 0, 0, 0)) - fitsbase.MISSION_EPOCH_UNIX
-        with tempfile.TemporaryDirectory() as tmp:
-            tmp_path = Path(tmp)
-            
-        
-            unix = fitsbase.MISSION_EPOCH_UNIX + trigger
-            payload = struct.pack(">III4f", unix + 1, 0, unix, 0.0, 0.0, 0.0, 1.0)
-            packet = struct.pack(">HHH", 0x08DC, 0xC001, len(payload) - 1) + payload
-            content = struct.pack(">IHHIII", 0x434F5349, 1, 0x0DC, unix, unix + 1, 1) + packet
-            dc_file = tmp_path / "COSI_L0_transient_alert3_2026_181_apid0x0dc_v01.dat"
-            dc_file.write_bytes(content + struct.pack(">H", binascii.crc_hqx(content, 0xFFFF)))
-            write_trigger(tmp_path)
-            fd_file = tmp_path / "fd.csv"
-            fd_file.write_text("\n".join(
-                f"{trigger + offset},7e6,0,0,0,7545,0"
-                for offset in range(-4000, 4001, 60)
-            ))
-
-            out = generate_attitude(
-                tmp_path / TRANSIENT_L0, tmp_path / "products",
-                ephemeris_path=fd_file,
-            )
-            out_path = Path(out)
-            self.assertEqual(out_path.name, "cs260630000_att.fits")
-            self.assertEqual(out_path.parent, tmp_path / "products/2026_06/260630000/current")
-            with fits.open(out_path, checksum=True) as hdul:
-                self.assertEqual([h.name for h in hdul], ["PRIMARY", "ATTITUDE", "ORBIT"])
-                self.assertEqual(hdul["ATTITUDE"].data["TIME"].tolist(), [trigger])
-                self.assertGreater(len(hdul["ORBIT"].data), 1)
-
-            
-            with patch.dict(os.environ, {"COSI_ATT_L0_FILE": str(dc_file),
-                                         "COSI_FD_EPHEMERIS_FILE": str(fd_file)}):
-                self.assertEqual(generate_attitude(tmp_path / TRANSIENT_L0, tmp_path / "products"), out)
-
-    def test_invalid_configured_input_fails(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            dc = Path(tmp) / "missing.dat"
-            with self.assertRaises(FileNotFoundError):
-                generate_attitude(TRANSIENT_L0, tmp, attitude_l0_path=dc, ephemeris_path="missing.csv")
+def test_missing_matching_dc_fails(tmp_path, attitude_inputs):
+    attitude_inputs.pop("attitude_l0_path").unlink()
+    for alert, day in ((4, 181), (3, 182)):
+        (tmp_path / f"COSI_L0_transient_alert{alert}_2026_{day}_apid0x0DC_v01.dat").touch()
+    with pytest.raises(FileNotFoundError, match="no APID 0x0DC"):
+        generate_attitude(tmp_path / TRANSIENT_L0, tmp_path, **attitude_inputs)
 
 
 #############################################################################
-# Joblog + Catalog Tasks
+# Joblog, Catalog, and Background Tasks
 #############################################################################
 
-class TestJoblogAndCatalog(unittest.TestCase):
-
-    def test_joblog_then_catalog(self):
-        from astropy.io import fits as astropy_fits
-
-        with tempfile.TemporaryDirectory() as tmp:
-            output_root = Path(tmp)
-            bundle = output_root / "2026_06" / "20260630"
-            (bundle / "gct").mkdir(parents=True)
-            astropy_fits.HDUList([astropy_fits.PrimaryHDU()]).writeto(
-                bundle / "gct" / "cs20260630gct_l1a.fits", checksum=True,
-            )
-
-            joblog = Path(render_joblog(OBS_L0, output_root))
-            self.assertEqual(joblog.name, "cs20260630_joblog.html")
-            self.assertIn("20260630", joblog.read_text())
-
-            catalog = Path(generate_catfile(OBS_L0, output_root))
-            self.assertEqual(catalog.name, "cs20260630_cat.fits")
-
-            from astropy.io import fits
-            with fits.open(catalog) as hdul:
-                names = list(hdul["CATALOG"].data["FILENAME"])
-            # catalog covers the products AND the joblog, never itself
-            self.assertIn("gct/cs20260630gct_l1a.fits", names)
-            self.assertIn("cs20260630_joblog.html", names)
-            self.assertNotIn("cs20260630_cat.fits", names)
-
-    def test_transient_catalog_uses_icd_trigger_id(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            output_root = Path(tmp) / "products"
-            write_trigger(tmp)
-            bundle = output_root / "2026_06" / "260630000" / "current"
-            bundle.mkdir(parents=True)
-            (bundle / "dummy.txt").write_text("x")
-
-            catalog = Path(generate_catfile(Path(tmp) / TRANSIENT_L0, output_root))
-            self.assertEqual(catalog.name, "cs260630000_cat.fits")
-            self.assertEqual(catalog.parent, bundle)
+def test_joblog_then_catalog(tmp_path):
+    bundle = tmp_path / "2026_06/20260630"
+    product = bundle / "gct/cs20260630gct_l1a.fits"
+    product.parent.mkdir(parents=True)
+    fits.HDUList([fits.PrimaryHDU()]).writeto(product, checksum=True)
+    joblog = Path(render_joblog(OBS_L0, tmp_path))
+    assert joblog.name == "cs20260630_joblog.html"
+    assert "20260630" in joblog.read_text()
+    catalog = Path(generate_catfile(OBS_L0, tmp_path))
+    assert catalog.name == "cs20260630_cat.fits"
+    with fits.open(catalog) as hdus:
+        assert set(hdus["CATALOG"].data["FILENAME"]) == {"gct/cs20260630gct_l1a.fits", joblog.name}
 
 
-#############################################################################
-# Background + Instrument HK Tasks
-#############################################################################
-
-class TestGenerateBkg(unittest.TestCase):
-
-    def test_transient_run_rejects_daily_writer(self):
-        with self.assertRaises(ValueError) as ctx:
-            generate_bkg(TRANSIENT_L0, "/tmp/out")
-        self.assertIn("daily-bundle", str(ctx.exception))
-
-    def test_daily_run_generates_from_own_l1a(self):
-        import numpy as np
-        from astropy.io import fits as afits
-
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp) / "2026_06" / "20260630" / "gct"
-            root.mkdir(parents=True)
-            
-            t0 = 18_748_800.0
-            cols = [
-                afits.Column(name="TIME", format="D", array=np.array([t0, t0 + 1, t0 + 2])),
-                afits.Column(name="HITTYPE", format="PB()",
-                             array=[np.array([0, 0], dtype=np.uint8),
-                                    np.array([0, 0, 2], dtype=np.uint8),
-                                    np.array([0], dtype=np.uint8)]),
-                afits.Column(name="DETID", format="PB()",
-                             array=[np.array([0, 0], dtype=np.uint8),
-                                    np.array([0, 0, 0], dtype=np.uint8),
-                                    np.array([0], dtype=np.uint8)]),
-            ]
-            hdu = afits.BinTableHDU.from_columns(cols, name="GED_L1A")
-            afits.HDUList([afits.PrimaryHDU(), hdu]).writeto(
-                root / "cs20260630gct_l1a.fits", checksum=True)
-
-            out = Path(generate_bkg(OBS_L0, tmp, timedel=10.0))
-            self.assertEqual(out.name, "cs20260630all_bkg.fits")
-            with afits.open(out) as hdul:
-                data = hdul["BACKGROUND_HK"].data
-                # event 1: two non-GR hits in one det -> single-site in layer 0
-                self.assertAlmostEqual(float(data["SINGLESITE_RATE"][0][0]), 0.2, places=6)  # 2 events / 10 s
-                self.assertAlmostEqual(float(data["GUARDRING_RATE"][0][0]), 0.1, places=6)   # 1 GR hit / 10 s
+def test_transient_catalog_uses_icd_trigger_id(tmp_path):
+    write_trigger(tmp_path)
+    bundle = tmp_path / "products/2026_06/260630000/current"
+    bundle.mkdir(parents=True)
+    (bundle / "dummy.txt").write_text("x")
+    output = Path(generate_catfile(tmp_path / TRANSIENT_L0, tmp_path / "products"))
+    assert output == bundle / "cs260630000_cat.fits"
 
 
-class TestGenerateInstrHk(unittest.TestCase):
-
-    CTM = Path(os.getenv("COSI_TEST_CTM_FILE", Path.home() / "Downloads/COSI_FSW_014_CTM_HKP_COSIfest.xlsx"))
-    STRIP_MAP = Path(os.getenv("COSI_TEST_STRIP_MAP", Path.home() / "Downloads/strip-map-FM-payload.map"))
-
-    def setUp(self):
-        self.env = patch.dict(os.environ, {
-            "COSI_HK_INPUT_DIR": "", "COSI_HK_CTM_FILE": "", "COSI_HK_STRIP_MAP": "",
-        })
-        self.env.start()
-        self.addCleanup(self.env.stop)
-
-    def test_transient_run_rejects_daily_writer(self):
-        with self.assertRaises(ValueError) as ctx:
-            generate_instr_hk(TRANSIENT_L0, "/tmp/out")
-        self.assertIn("daily-bundle", str(ctx.exception))
-
-    def test_unconfigured_conversion_inputs_fail(self):
-        with self.assertRaises(ValueError) as ctx:
-            generate_instr_hk(OBS_L0, "/tmp/out")
-        self.assertIn("not configured", str(ctx.exception))
-
-    def test_invalid_configured_input_fails(self):
-        with self.assertRaises(FileNotFoundError):
-            generate_instr_hk(OBS_L0, "/tmp/out", ctm_file="missing.xlsx", strip_map="missing.map")
-
-    def test_folder_without_hk_apids_fails(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            (root / "ctm.xlsx").touch()
-            (root / "strip.map").touch()
-            (root / OBS_L0).touch()   # primary science only, no HK APIDs
-            with self.assertRaises(FileNotFoundError) as ctx:
-                generate_instr_hk(str(root / OBS_L0), root / "products",
-                                  ctm_file=root / "ctm.xlsx", strip_map=root / "strip.map")
-            self.assertIn("no HK APID files", str(ctx.exception))
-
-    def test_complete_daily_report_succeeds(self):
-        from auxiliary.src.instr_hk import icd_hk
-
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            ctm = root / "ctm.xlsx"
-            strip_map = root / "strip.map"
-            ctm.touch()
-            strip_map.touch()
-            (root / "COSI_L0_obs_2026_181_apid0x0C6_v01.dat").touch()
-            files = {
-                icd_hk.hk_name("20260630", kind): str(root / icd_hk.hk_name("20260630", kind))
-                for kind in icd_hk.DAILY_KINDS
-            }
-            with patch.object(icd_hk, "generate_daily_set", return_value={"20260630": files}):
-                summary = generate_instr_hk(
-                    root / OBS_L0, root / "products", ctm_file=ctm, strip_map=strip_map,
-                )
-            self.assertIn("4 HK files for 1 days", summary)
-
-    def test_writes_bto_file_from_l0_folder(self):
-        if not (self.CTM.is_file() and self.STRIP_MAP.is_file()):
-            self.skipTest("CTM workbook / strip map not available")
-        from astropy.io import fits
-
-        sec_2026_07_01 = calendar.timegm((2026, 7, 1, 0, 0, 10)) - 315964800 + 18   # GPS seconds
-        packets = b""
-        for i in range(4):
-            payload = bytearray(96)   # >= the 82 bytes the 0x0D8 fields occupy
-            payload[0:8] = struct.pack(">II", sec_2026_07_01 + i // 2, 0)
-            payload[8] = i % 2                       # bto_id BTO1 / BTO2
-            packets += struct.pack(">HHH", 0x0800 | 0x0D8, 0xC000 | i, len(payload) - 1) + bytes(payload)
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            (root / OBS_L0).touch()
-            content = struct.pack(">IHHIII", 0x434F5349, 1, 0x0D8, 0, 0, 4) + packets
-            (root / "COSI_L0_obs_2026_182_apid0x0D8_v01.dat").write_bytes(
-                content + struct.pack(">H", binascii.crc_hqx(content, 0xFFFF)))
-
-            with self.assertRaisesRegex(RuntimeError, "HK product .*gct_gen"):
-                generate_instr_hk(str(root / OBS_L0), root / "products",
-                                  ctm_file=self.CTM, strip_map=self.STRIP_MAP)
-            out = root / "products" / "20260701" / "auxil" / "cs20260701bto_gen_hk.fits"
-            with fits.open(out, checksum=True) as hdul:
-                self.assertEqual([h.name for h in hdul[1:]], ["BTO_HSK"])
-                self.assertEqual(len(hdul["BTO_HSK"].data), 2)   # BTO1-unit packets only
-                self.assertIn("TEMP_DET_2", hdul["BTO_HSK"].columns.names)
+def test_daily_background_uses_own_l1a(tmp_path):
+    root = tmp_path / "2026_06/20260630/gct"
+    root.mkdir(parents=True)
+    hits = [np.array(row, np.uint8) for row in ([0, 0], [0, 0, 2], [0])]
+    detectors = [np.zeros(len(row), np.uint8) for row in hits]
+    table = fits.BinTableHDU.from_columns([
+        fits.Column(name="TIME", format="D", array=T0_MISSION + np.arange(3)),
+        fits.Column(name="HITTYPE", format="PB()", array=hits),
+        fits.Column(name="DETID", format="PB()", array=detectors),
+    ], name="GCT_L1A")
+    fits.HDUList([fits.PrimaryHDU(), table]).writeto(root / "cs20260630gct_l1a.fits", checksum=True)
+    output = Path(generate_bkg(OBS_L0, tmp_path, timedel=10.))
+    assert output.name == "cs20260630all_bkg.fits"
+    with fits.open(output) as hdus:
+        data = hdus["BACKGROUND_HK"].data
+        assert data["SINGLESITE_RATE"][0][0] == pytest.approx(.2)   # Two events / 10 s.
+        assert data["GUARDRING_RATE"][0][0] == pytest.approx(.1)    # One guard-ring hit / 10 s.
 
 
 #############################################################################
-# Runner
+# Instrument Housekeeping Task
 #############################################################################
 
-if __name__ == "__main__":
-    unittest.main()
+def test_hk_inputs_come_from_config(tmp_path):
+    config = tmp_path / "housekeeping.yaml"
+    config.write_text("ctm_file:\nstrip_map:\n")
+    with pytest.raises(ValueError, match="not configured"):
+        generate_instr_hk(OBS_L0, tmp_path, hk_config=config)
+    config.write_text(f"ctm_file: {tmp_path}/ctm.xlsx\nstrip_map: {tmp_path}/strip.map\ninput_dir:\n")
+    with pytest.raises(FileNotFoundError, match="ctm.xlsx"):
+        generate_instr_hk(OBS_L0, tmp_path, hk_config=config)
+
+
+def test_missing_hk_inputs_fail(tmp_path):
+    with pytest.raises(FileNotFoundError):
+        generate_instr_hk(OBS_L0, tmp_path, ctm_file="missing.xlsx", strip_map="missing.map")
+
+
+def test_folder_without_hk_apids_fails(tmp_path, hk_inputs):
+    (tmp_path / OBS_L0).touch()
+    with pytest.raises(FileNotFoundError, match="no HK APID files"):
+        generate_instr_hk(tmp_path / OBS_L0, tmp_path / "products", **hk_inputs)
+
+
+def test_complete_daily_hk_report_succeeds(tmp_path, hk_inputs):
+    (tmp_path / "COSI_L0_obs_2026_181_apid0x0C6_v01.dat").touch()
+    files = {housekeeping.hk_name("20260630", kind): str(tmp_path / housekeeping.hk_name("20260630", kind))
+             for kind in housekeeping.DAILY_KINDS}
+    with patch.object(housekeeping, "generate_daily_set", return_value={"20260630": files}):
+        summary = generate_instr_hk(tmp_path / OBS_L0, tmp_path / "products", **hk_inputs)
+    assert "4 HK files for 1 days" in summary
+
+
+@pytest.mark.skipif(not (CTM.is_file() and STRIP_MAP.is_file()), reason="CTM workbook / strip map not available")
+def test_writes_bto_file_from_l0_folder(tmp_path):
+    seconds = calendar.timegm((2026, 7, 1, 0, 0, 10)) - 315964800 + 18
+    payloads = []
+    for i in range(4):
+        payload = bytearray(96)
+        payload[0:8] = struct.pack(">II", seconds + i // 2, 0)
+        payload[8] = i % 2   # BTO1 / BTO2 units.
+        payloads.append(payload)
+    write_l0(tmp_path / "COSI_L0_obs_2026_182_apid0x0D8_v01.dat", 0x0D8, payloads)
+    (tmp_path / OBS_L0).touch()
+    with pytest.raises(RuntimeError, match="HK product .*gct_gen"):
+        generate_instr_hk(tmp_path / OBS_L0, tmp_path / "products", ctm_file=CTM, strip_map=STRIP_MAP)
+    output = tmp_path / "products/20260701/auxil/cs20260701bto_gen_hk.fits"
+    with fits.open(output, checksum=True) as hdus:
+        assert [h.name for h in hdus[1:]] == ["BTO_HSK"]
+        assert len(hdus["BTO_HSK"].data) == 2   # BTO1-unit packets only.
+        assert "TEMP_DET_2" in hdus["BTO_HSK"].columns.names

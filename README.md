@@ -104,12 +104,46 @@ backend-pipeline/
 │       ├── nuclearizer_run.py    # L0 naming, Nuclearizer inputs and configs
 │       ├── burst_alert.py        # Alert siblings, timing, and burst windows
 │       ├── aux_products.py       # Attitude, housekeeping, catalog, and joblog
+│       ├── auxiliary/            # Standalone product writers and telemetry readers
 │       ├── fastp_handoff.py      # GeD input preparation and FasTP trigger
+│       ├── ged_preparation.py          # Event selection, binning, and background scaling
+│       ├── attitude_to_orientation.py  # Native attitude to COSIpy orientation
 │       ├── comprehensive_handoff.py  # Pass run folder and Comprehensive input folder
 │       └── nuclearizer_l2_to_cosipy_event.py  # L2 to cosipy events
 ├── tests/
 └── README.md
 ```
+
+## Auxiliary products
+
+The writers live in this repository alongside their Airflow task wrappers:
+
+```text
+src/pipeline/auxiliary/
+    attitude.py              # APID 0x0DC attitude to SC_DATA
+    ephemeris.py             # CSV and EPHPRE5 orbit input
+    saa.py                   # SAA intervals from CSV or DUREVT
+    background.py            # GeD rates from L1a and background FITS output
+    housekeeping.py          # Daily and burst instrument housekeeping
+    housekeeping_headers.json  # Required FITS header and column definitions
+    catalog.py               # Bundle catalog and checksums
+    joblog.py                # Processing record as HTML
+    fitsbase.py              # Shared FITS headers, checksums, writing, and verification
+    l0file.py                # L0 headers, packets, and CRC checks
+    sdc_tools.py             # Python 3.9 compatibility for SSL's readers
+```
+
+
+Attitude generation requires `ephemeris_file` and an available SAA source in
+`config/attitude.yaml`, or paths passed directly to the writer. Set `saa_file`
+to Nuclearizer's `start,stop` CSV and/or `durevt_file` to the FD event file. The
+writer uses the first existing source, CSV then DUREVT, and fails if neither
+exists. CSV times are mission seconds since 2025-01-01 UTC. A path passed directly
+as `saa_path` takes priority. The selected source supplies the `IN_SAA` column.
+
+Ephemeris interpolation uses cubic Hermite curves matching the supplied positions
+and velocities. Output velocity is the derivative of the position curve; times
+outside the ephemeris coverage are rejected.
 
 ## Build the image
 
@@ -144,6 +178,14 @@ appears in a new `obs/YYYY_MM/<day>/` folder. After each pass, the full-pass DAG
 Only the burst DAG (`cosidag_backend_fast`) hands off, and it always does:
 every burst with L2 goes to the FasTP GeD localization.
 
+`pipeline/ged_preparation.py` selects events, converts attitude, bins against the
+response, scales the background, and writes the preparation configuration.
+`pipeline/attitude_to_orientation.py` converts native `SC_DATA` into COSIpy's
+orientation format. Both can be called directly without Airflow, using the
+COSIpy scientific interpreter and this repository's `src/` on `PYTHONPATH`.
+The corresponding tests are `tests/test_ged_preparation.py` and
+`tests/test_attitude_to_orientation.py`; they require that scientific environment.
+
 ```text
 Nuclearizer, prepare_burst_window, write_attitude -> prepare_ged_inputs
                                         -> trigger_fast_transient_analysis
@@ -172,7 +214,6 @@ The Airflow process needs:
 | Setting | Purpose |
 | --- | --- |
 | `EXTERNAL_PYTHON_COSIPY` | Absolute path to the COSIpy scientific interpreter |
-| `COSI_SDC_ROOT` | Import root containing `Scripts/prepare_ged.py` |
 | `FAST_GRB_LIB_DIR` | Directory containing FasTP `ged_functions.py` |
 | `COSI_TRANSIENT_GED_INPUTS` | Optional station settings YAML; settings can also come from `dag_run.conf["ged"]` |
 

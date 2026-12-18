@@ -17,7 +17,7 @@ environments:
     requirements: env/requirements_sdc.txt
     venv_path: /home/gamma/envs/sdc
     enabled: true
-    description: "COSI-SDC FITS writers (astropy, openpyxl)"
+    description: "Backend auxiliary FITS writers (astropy, fitsio, openpyxl)"
     python_version: "3.12"
 
 default_environment: sdc

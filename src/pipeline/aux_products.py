@@ -15,6 +15,8 @@ import os
 import sys
 from pathlib import Path
 
+import yaml
+
 from pipeline.burst_alert import WINDOW_FILE, find_alert_file
 from pipeline.nuclearizer_run import bundle_root, parse_l0_filename, sequence_id
 
@@ -23,19 +25,17 @@ from pipeline.nuclearizer_run import bundle_root, parse_l0_filename, sequence_id
 # Globals
 #############################################################################
 
-COSI_SDC_ROOT_DEFAULT = "/home/gamma/airflow/modules_pool_sdc"
 BURST_HK_REPORT = "hk_report.json"
 
 
 #############################################################################
-# Auxiliary Import Path
+# External SDC tool
 #############################################################################
 
-def _add_sdc_paths():
-    # Add COSI-SDC and SSL's packet readers to the import path.
-    for path in (os.getenv("COSI_SDC_TOOLS_DIR"), os.getenv("COSI_SDC_ROOT") or COSI_SDC_ROOT_DEFAULT):
-        if path and path not in sys.path:
-            sys.path.insert(0, path)
+def _add_sdc_tools_path():
+    path = os.getenv("COSI_SDC_TOOLS_DIR")
+    if path and path not in sys.path:
+        sys.path.insert(0, path)
 
 
 #############################################################################
@@ -63,16 +63,30 @@ def generate_attitude(
     output_root: str | Path,
     attitude_l0_path: str | Path | None = None,
     ephemeris_path: str | Path | None = None,
-    trigger_time_unix: float | None = None,
+    saa_path: str | Path | None = None,
+    attitude_config: str | Path | None = None,
 ) -> str:
     reference_info = parse_l0_filename(reference_l0_path)
     if reference_info.product != "transient":
         raise ValueError("attitude generation only applies to transient-alert runs")
 
-    attitude_l0_path = attitude_l0_path or os.getenv("COSI_ATT_L0_FILE", "")
-    ephemeris_path = ephemeris_path or os.getenv("COSI_FD_EPHEMERIS_FILE", "")
+
+    # FD files from either config/attitude.yaml or from params
+    if attitude_config:
+        config = yaml.safe_load(Path(attitude_config).read_text())
+        ephemeris_path = ephemeris_path or config.get("ephemeris_file")
+        if not saa_path:
+            saa_files = [path for path in (config.get("saa_file"), config.get("durevt_file")) if path]
+            for path in saa_files:
+                if Path(path).is_file():
+                    saa_path = path
+                    break
+            if saa_files and not saa_path:
+                raise FileNotFoundError(f"SAA interval files not found: {', '.join(saa_files)}")
     if not ephemeris_path:
-        raise ValueError("FD ephemeris feed not configured (COSI_FD_EPHEMERIS_FILE)")
+        raise ValueError("FD ephemeris not configured (ephemeris_file in config/attitude.yaml)")
+    if not saa_path:
+        raise ValueError("SAA intervals not configured (saa_file or durevt_file in config/attitude.yaml)")
 
     if attitude_l0_path:
         attitude_path = Path(attitude_l0_path)
@@ -85,20 +99,18 @@ def generate_attitude(
         raise FileNotFoundError(f"attitude L0 file not found: {attitude_path}")
     if not Path(ephemeris_path).is_file():
         raise FileNotFoundError(f"FD ephemeris file not found: {ephemeris_path}")
+    if not Path(saa_path).is_file():
+        raise FileNotFoundError(f"SAA interval file not found: {saa_path}")
 
-    _add_sdc_paths()
-    from auxiliary.src import fitsbase
-    from auxiliary.src.att.generate import generate
+    _add_sdc_tools_path()
+    from pipeline.auxiliary.attitude import generate
 
-    trigger_time_met = None
-    if trigger_time_unix not in (None, "", "None"):
-        trigger_time_met = float(trigger_time_unix) - fitsbase.MISSION_EPOCH_UNIX
     attitude_fits_path = generate(
         attitude_path,
         ephemeris_path,
         bundle_root(reference_info, output_root),
         sequence_number=sequence_id(reference_info),
-        trigger_time=trigger_time_met,
+        saa_path=saa_path,
     )
     return str(attitude_fits_path)
 
@@ -125,9 +137,7 @@ def generate_bkg(
     if not l1a_path.is_file():
         raise FileNotFoundError(f"L1a product not found for bkg feeder: {l1a_path}")
 
-    _add_sdc_paths()
-    from auxiliary.src.bkg.ged_rates import ged_rates_from_l1a
-    from auxiliary.src.bkg.generate import write_bkg_file
+    from pipeline.auxiliary.background import ged_rates_from_l1a, write_bkg_file
 
     time, singlesite, guardring = ged_rates_from_l1a(l1a_path, timedel=timedel)
     if len(time) > BKG_MAX_BINS:
@@ -145,6 +155,19 @@ def generate_bkg(
 # Instrument HK File (configured C9 capture and CTM telemetry definitions)
 #############################################################################
 
+def _hk_inputs(l0_info, hk_config, input_dir, ctm_file, strip_map):
+    # HK inputs from config/housekeeping.yaml
+    if hk_config:
+        config = yaml.safe_load(Path(hk_config).read_text()) or {}
+        input_dir = input_dir or config.get("input_dir")
+        ctm_file = ctm_file or config.get("ctm_file")
+        strip_map = strip_map or config.get("strip_map")
+    if not (ctm_file and strip_map):
+        raise ValueError("HK conversion inputs not configured (ctm_file, strip_map in config/housekeeping.yaml)")
+
+    return input_dir or l0_info.path.parent, ctm_file, strip_map
+
+
 def generate_instr_hk(
     l0_file: str | Path,
     output_root: str | Path,
@@ -152,25 +175,21 @@ def generate_instr_hk(
     input_dir: str | Path | None = None,
     ctm_file: str | Path | None = None,
     strip_map: str | Path | None = None,
+    hk_config: str | Path | None = None,
 ) -> str:
     l0_info = parse_l0_filename(l0_file)
     if l0_info.product != "observation":
         raise ValueError("instr_hk is a daily-bundle file; transient runs do not produce it")
 
-    input_dir = input_dir or os.getenv("COSI_HK_INPUT_DIR", "") or l0_info.path.parent
-    ctm_file = ctm_file or os.getenv("COSI_HK_CTM_FILE", "")
-    strip_map = strip_map or os.getenv("COSI_HK_STRIP_MAP", "")
-
-    if not (ctm_file and strip_map):
-        raise ValueError("HK conversion inputs not configured (COSI_HK_CTM_FILE, COSI_HK_STRIP_MAP)")
+    input_dir, ctm_file, strip_map = _hk_inputs(l0_info, hk_config, input_dir, ctm_file, strip_map)
     for path in (ctm_file, strip_map):
         if not Path(path).is_file():
             raise FileNotFoundError(f"HK input file not found: {path}")
     if not Path(input_dir).is_dir():
         raise FileNotFoundError(f"HK input folder not found: {input_dir}")
 
-    _add_sdc_paths()
-    from auxiliary.src.instr_hk import icd_hk
+    _add_sdc_tools_path()
+    from pipeline.auxiliary import housekeeping as icd_hk
 
     hk_inputs = icd_hk.find_inputs(input_dir)
     if not any(hk_inputs.values()):
@@ -202,6 +221,7 @@ def generate_burst_hk(
     input_dir: str | Path | None = None,
     ctm_file: str | Path | None = None,
     strip_map: str | Path | None = None,
+    hk_config: str | Path | None = None,
 ) -> str:
     import json
     from datetime import timedelta
@@ -226,14 +246,10 @@ def generate_burst_hk(
     if not pending_windows:
         return f"no burst of {pass_date:%Y%m%d} or the day before is waiting for HK"
 
-    input_dir = input_dir or os.getenv("COSI_HK_INPUT_DIR", "") or l0_info.path.parent
-    ctm_file = ctm_file or os.getenv("COSI_HK_CTM_FILE", "")
-    strip_map = strip_map or os.getenv("COSI_HK_STRIP_MAP", "")
-    if not (ctm_file and strip_map):
-        raise ValueError("HK conversion inputs not configured (COSI_HK_CTM_FILE, COSI_HK_STRIP_MAP)")
+    input_dir, ctm_file, strip_map = _hk_inputs(l0_info, hk_config, input_dir, ctm_file, strip_map)
 
-    _add_sdc_paths()
-    from auxiliary.src.instr_hk import icd_hk
+    _add_sdc_tools_path()
+    from pipeline.auxiliary import housekeeping as icd_hk
 
     hk_inputs = icd_hk.find_inputs(input_dir)
     if not any(hk_inputs.values()):
@@ -285,8 +301,7 @@ def render_joblog(
     output_root: str | Path,
     **context,
 ) -> str:
-    _add_sdc_paths()
-    from auxiliary.src.joblog.generate import write_joblog
+    from pipeline.auxiliary.joblog import write_joblog
 
     l0_info = parse_l0_filename(l0_file)
     bundle_dir = bundle_root(l0_info, output_root)
@@ -328,8 +343,7 @@ def generate_catfile(
     l0_file: str | Path,
     output_root: str | Path,
 ) -> str:
-    _add_sdc_paths()
-    from auxiliary.src.catfile.generate import write_catfile
+    from pipeline.auxiliary.catalog import write_catfile
 
     l0_info = parse_l0_filename(l0_file)
     bundle_dir = bundle_root(l0_info, output_root)

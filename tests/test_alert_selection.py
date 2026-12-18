@@ -9,13 +9,10 @@
 import os
 from pathlib import Path
 import struct
-import sys
 from unittest.mock import Mock
 from xml.etree import ElementTree
 
 import pytest
-
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from pipeline.burst_alert import check_sibling_files, prepare_burst_window, trigger_id
 from pipeline.nuclearizer_run import prepare_nuclearizer_run

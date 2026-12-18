@@ -1,0 +1,11 @@
+# housekeeping.yaml
+# Inputs for the instrument housekeeping files
+
+# CTM workbook, used to convert the HK packets
+ctm_file:
+
+# Strip map
+strip_map:
+
+# Folder with the HK APID L0 files
+input_dir:

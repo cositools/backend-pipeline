@@ -61,6 +61,13 @@ def build_custom(dag):
         "nuclearizer_config",
         default_var=str(Path(__file__).resolve().parents[2] / "config" / "nuclearizer.yaml"),
     )
+
+    # Get Housekeeping Config (CTM workbook, strip map, HK folder)
+    hk_config = Variable.get(
+        "hk_config",
+        default_var=str(Path(__file__).resolve().parents[2] / "config" / "housekeeping.yaml"),
+    )
+    
     nuclearizer_staging_dir = f"{container_data_dir}/config/nuclearizer"
     products_dir = os.getenv(
         "COSI_BACKEND_PRODUCT_ROOT",
@@ -103,11 +110,7 @@ def build_custom(dag):
     sdc_python_path = os.getenv("EXTERNAL_PYTHON_SDC", "/home/gamma/envs/sdc/bin/python")
     pipeline_source_dir = str(Path(__file__).resolve().parent.parent)
     sdc_environment = {
-        "COSI_SDC_ROOT": os.getenv("COSI_SDC_ROOT", ""),
         "COSI_SDC_TOOLS_DIR": os.getenv("COSI_SDC_TOOLS_DIR", ""),
-        "COSI_HK_INPUT_DIR": os.getenv("COSI_HK_INPUT_DIR", ""),
-        "COSI_HK_CTM_FILE": os.getenv("COSI_HK_CTM_FILE", ""),
-        "COSI_HK_STRIP_MAP": os.getenv("COSI_HK_STRIP_MAP", ""),
     }
 
     write_instrument_hk = ExternalPythonOperator(
@@ -117,7 +120,7 @@ def build_custom(dag):
         expect_airflow=False,
         op_kwargs={
             "function_name": "generate_instr_hk",
-            "kwargs": bundle_inputs,
+            "kwargs": {**bundle_inputs, "hk_config": hk_config},
             "pipeline_root": pipeline_source_dir,
             "environment": sdc_environment,
         },

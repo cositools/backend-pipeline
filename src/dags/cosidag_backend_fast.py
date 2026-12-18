@@ -48,6 +48,12 @@ def build_custom(dag):
         "nuclearizer_config",
         default_var=str(Path(__file__).resolve().parents[2] / "config" / "nuclearizer.yaml"),
     )
+
+    # Get Attitude Config (FD ephemeris and DUREVT files)
+    attitude_config = Variable.get(
+        "attitude_config",
+        default_var=str(Path(__file__).resolve().parents[2] / "config" / "attitude.yaml"),
+    )
     nuclearizer_staging_dir = f"{container_data_dir}/config/nuclearizer"
 
     trigger_products_dir = os.getenv(
@@ -69,10 +75,7 @@ def build_custom(dag):
     sdc_python_path = os.getenv("EXTERNAL_PYTHON_SDC", "/home/gamma/envs/sdc/bin/python")
     pipeline_source_dir = str(Path(__file__).resolve().parent.parent)
     sdc_environment = {
-        "COSI_SDC_ROOT": os.getenv("COSI_SDC_ROOT", ""),
         "COSI_SDC_TOOLS_DIR": os.getenv("COSI_SDC_TOOLS_DIR", ""),
-        "COSI_FD_EPHEMERIS_FILE": os.getenv("COSI_FD_EPHEMERIS_FILE", ""),
-        "COSI_ATT_L0_FILE": os.getenv("COSI_ATT_L0_FILE", ""),
     }
 
     sibling_files = PythonSensor(
@@ -114,7 +117,7 @@ def build_custom(dag):
                 "reference_l0_path": trigger_l0_path,
                 "attitude_l0_path": attitude_l0_path,
                 "output_root": trigger_products_dir,
-                "trigger_time_unix": "{{ ti.xcom_pull(task_ids='prepare_burst_window')['trigger_time'] }}",
+                "attitude_config": attitude_config,
             },
             "pipeline_root": pipeline_source_dir,
             "environment": sdc_environment,
@@ -134,6 +137,8 @@ def build_custom(dag):
             "output_root": trigger_products_dir,
             "generated_config_root": generated_configs_dir,
         },
+        # Wait for write_attitude
+        trigger_rule="all_done",
         dag=dag,
         **task_options,
     )
@@ -190,6 +195,7 @@ def build_custom(dag):
 
     sibling_files >> burst_window >> attitude
     burst_window >> prepare_run
+    attitude >> prepare_run
     prepare_run >> nuclearizer
     [nuclearizer, attitude, localization] >> joblog
     [nuclearizer, attitude, joblog, localization] >> catalog

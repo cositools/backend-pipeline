@@ -234,10 +234,12 @@ def prepare_nuclearizer_run(
         sequence = sequence_id(reference_info)
         l1a_dir = l1b_dir = l2_dir = bundle_root(reference_info, output_root)
         tra_dir = work_root(reference_info, output_root)
+        attitude_path = bundle_root(reference_info, output_root) / f"cs{sequence}_att.fits"
     else:
         # Daily and full-pass FITS go in the obs/YYYY_MM/YYYYMMDD/gct/.
         sequence = l0_info.observation_id
         l1a_dir = l1b_dir = l2_dir = tra_dir = bundle_root(l0_info, output_root) / "gct"
+        attitude_path = bundle_root(l0_info, output_root) / f"cs{sequence}_att.fits"
     fits_filenames = {
         level: nuclearizer_product_name(sequence, level)
         for level in ("l1a", "l1b", "l2")
@@ -272,6 +274,12 @@ def prepare_nuclearizer_run(
     }
     for xpath, path in runtime_paths.items():
         _set_required_text(xml_root, xpath, str(path))
+
+    # The L2 Galactic columns need the attitude file. Without it Nuclearizer writes them as NaN
+    if attitude_path.is_file():
+        _set_required_text(xml_root, "./ModuleOptions/XmlTagSaverMeasurementsFITSL2/AttitudeFileName", str(attitude_path))
+    else:
+        print(f"[nuclearizer_run] no attitude file {attitude_path}, the L2 Galactic columns will be NaN")
 
     for name, path in (input_paths or {}).items():
         if name not in INPUT_XPATHS:

@@ -10,14 +10,11 @@
 #############################################################################
 
 import subprocess
-import sys
 import struct
 import tempfile
 import unittest
 import xml.etree.ElementTree as ElementTree
 from pathlib import Path
-
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from pipeline.nuclearizer_run import (
     NUCLEARIZER_APIDS,
@@ -44,6 +41,7 @@ TEMPLATE = """\
     <XmlTagSaverMeasurementsFITSL2>
       <FileName>old-l2</FileName>
       <SAAFileName>old-saa</SAAFileName>
+      <AttitudeFileName></AttitudeFileName>
     </XmlTagSaverMeasurementsFITSL2>
   </ModuleOptions>
 </NuclearizerData>
@@ -201,6 +199,19 @@ class BackendOperationTests(unittest.TestCase):
                 options.findtext("./XmlTagEventSaver/FileName"),
                 str(root / "products/2027_07/270705000/work/cs270705000gct_l1b.tra"),
             )
+            
+            # No attitude file yet: the L2 Galactic columns will be NaN
+            self.assertEqual(options.findtext("./XmlTagSaverMeasurementsFITSL2/AttitudeFileName"), "")
+
+            # With the burst attitude file from write_attitude in the bundle, Nuclearizer gets it
+            attitude_path = root / "products/2027_07/270705000/current/cs270705000_att.fits"
+            attitude_path.write_bytes(b"attitude")
+            generated_path = Path(prepare_nuclearizer_run(
+                l0_file=l0_path, template_config=template_root, saa_file=saa_path,
+                output_root=root / "products", generated_config_root=root / "config/backend/generated",
+            ))
+            options = ElementTree.parse(generated_path).getroot().find("./ModuleOptions")
+            self.assertEqual(options.findtext("./XmlTagSaverMeasurementsFITSL2/AttitudeFileName"), str(attitude_path))
 
     def test_dated_template_must_match_the_l0_observation_date(self) -> None:
         with tempfile.TemporaryDirectory() as temporary_directory:

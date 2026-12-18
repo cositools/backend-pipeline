@@ -5,10 +5,7 @@
 # Notes   : Tests the L2 to cosipy event conversion.
 #############################################################################
 
-import sys
 from pathlib import Path
-
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 import numpy as np
 import pytest
@@ -18,42 +15,45 @@ from astropy.time import Time
 from pipeline.nuclearizer_l2_to_cosipy_event import convert_l2_to_events
 
 
-def make_l2(path, *, sequence=(2, 1, 99), energy=(300.0, 100.0, 9999.0),
-            x=(1.0, 0.0, 9999.0)):
+def make_l2(path, *, phi=(1.2, 0.5), total_energy=(400.0, 250.0), time=(100.0, 20.0), event_id=(42, 43),
+            numhit=(2, 3), psi=(0.3, -0.2), chi=(2.5, 0.1), distance=(1.5, 0.8)):
+    # New GCT_L2: only good Compton events
     columns = [
-        fits.Column(name="TIME", format="D", unit="s", array=[100.0, 20.0]),
-        fits.Column(name="EVENTID", format="J", array=[42, 43]),
-        fits.Column(name="EVENTCLASS", format="B", array=[0, 1]),
-        fits.Column(name="NUMHIT", format="B", array=[2, 1]),
-        fits.Column(name="SEQHIT", format="3B", array=[sequence, (0, 0, 0)]),
-        fits.Column(name="ENERGY", format="3E", unit="keV", array=[energy, (1, 0, 0)]),
-        fits.Column(name="X", format="3E", unit="cm", array=[x, (0, 0, 0)]),
-        fits.Column(name="Y", format="3E", unit="cm", array=[(0, 0, 0), (0, 0, 0)]),
-        fits.Column(name="Z", format="3E", unit="cm", array=[(0, 0, 0), (0, 0, 0)]),
+        fits.Column(name="TIME", format="D", unit="s", array=time),
+        fits.Column(name="EVENTID", format="J", array=event_id),
+        fits.Column(name="NUMHIT", format="B", array=numhit),
+        fits.Column(name="TOTAL_ENERGY", format="E", unit="keV", array=total_energy),
+        fits.Column(name="PHI", format="E", unit="rad", array=phi),
+        fits.Column(name="PSI_SC", format="E", unit="rad", array=psi),
+        fits.Column(name="CHI_SC", format="E", unit="rad", array=chi),
+        fits.Column(name="FIRST_DISTANCE", format="E", unit="cm", array=distance),
     ]
-    table = fits.BinTableHDU.from_columns(columns, name="GED_L2")
+    table = fits.BinTableHDU.from_columns(columns, name="GCT_L2")
     table.header.update(TIMESYS="TT", TIMEUNIT="s", MJDREFI=60676, MJDREFF=0.0)
     fits.HDUList([fits.PrimaryHDU(), table]).writeto(path)
     return path
 
 
-def test_selects_compton_events_orders_hits_and_ignores_padding(tmp_path):
+def test_reads_the_l2_scattering_columns(tmp_path):
     source = make_l2(tmp_path / "l2.fits")
     before = source.read_bytes()
     output = convert_l2_to_events(source, tmp_path / "events.fits")
     with fits.open(output, checksum=True) as hdus:
         table = hdus["EVENTS"]
-        assert len(table.data) == 1
-        row = table.data[0]
+        assert len(table.data) == 2
+        # Sorted by time
+        row = table.data[1]
         assert row["EVENTID"] == 42
         assert row["Compton Seq"] == 2
-        assert row["Energies"] == 400
-        assert row["Distance"] == 1
-        assert row["Chi local"] == pytest.approx(np.pi)
-        assert row["Psi local"] == pytest.approx(np.pi / 2)
-        assert row["Phi"] == pytest.approx(np.arccos(1 - 510.9989500015 * (1 / 300 - 1 / 400)))
+        assert row["Energies"] == pytest.approx(400)
+        assert row["Phi"] == pytest.approx(1.2)
+        assert row["Chi local"] == pytest.approx(2.5)
+        # PSI_SC is a latitude, Psi local is the colatitude
+        assert row["Psi local"] == pytest.approx(np.pi / 2 - 0.3)
+        assert row["Distance"] == pytest.approx(1.5)
         expected = Time("2025-01-01T00:00:00", scale="tt").unix + 100
         assert row["TimeTags"] == pytest.approx(expected, abs=1e-6, rel=0)
+        assert table.header["INSTRUME"] == "GCT"
         assert not table.header["ATTAPPL"]
         assert "Chi galactic" not in table.columns.names
         assert table.verify_checksum() == 1
@@ -61,29 +61,14 @@ def test_selects_compton_events_orders_hits_and_ignores_padding(tmp_path):
 
 
 @pytest.mark.parametrize("kwargs, message", [
-    ({"sequence": (1, 1, 0)}, "SEQHIT"),
-    ({"energy": (1.0, 100.0, 0.0)}, "nonphysical"),
-    ({"x": (0.0, 0.0, 0.0)}, "distinct"),
-    ({"energy": (float("nan"), 100.0, 0.0)}, "finite and positive"),
+    ({"phi": (float("nan"), 0.5)}, "PHI"),
+    ({"total_energy": (400.0, float("inf"))}, "TOTAL_ENERGY"),
 ])
-def test_invalid_reconstruction_is_rejected(tmp_path, kwargs, message):
+def test_non_finite_values_are_rejected(tmp_path, kwargs, message):
     source = make_l2(tmp_path / "l2.fits", **kwargs)
     with pytest.raises(ValueError, match=message):
         convert_l2_to_events(source, tmp_path / "events.fits")
     assert not (tmp_path / "events.fits").exists()
-
-
-def test_nonphysical_compton_event_is_skipped(tmp_path):
-    source = make_l2(tmp_path / "l2.fits")
-    with fits.open(source, mode="update") as hdus:
-        data = hdus[1].data
-        for name in data.names:
-            if name not in ("TIME", "EVENTID"):
-                data[name][1] = data[name][0]
-        data["ENERGY"][1] = (1.0, 100.0, 0.0)
-    output = convert_l2_to_events(source, tmp_path / "events.fits")
-    with fits.open(output) as hdus:
-        np.testing.assert_array_equal(hdus["EVENTS"].data["EVENTID"], [42])
 
 
 def test_existing_event_output_is_preserved(tmp_path):
@@ -97,22 +82,17 @@ def test_existing_event_output_is_preserved(tmp_path):
 
 def test_event_sorting_keeps_ids_and_measurements_together(tmp_path):
     source = make_l2(tmp_path / "l2.fits")
-    with fits.open(source, mode="update") as hdus:
-        data = hdus[1].data
-        for name in data.names:
-            if name not in ("TIME", "EVENTID"):
-                data[name][1] = data[name][0]
     output = convert_l2_to_events(source, tmp_path / "events.fits")
     with fits.open(output) as hdus:
         data = hdus[1].data
         np.testing.assert_array_equal(data["EVENTID"], [43, 42])
+        np.testing.assert_allclose(data["Energies"], [250, 400])
         assert np.diff(data["TimeTags"])[0] == pytest.approx(80, abs=1e-6)
 
 
 def test_no_compton_events_produces_no_output(tmp_path):
-    source = make_l2(tmp_path / "l2.fits")
-    with fits.open(source, mode="update") as hdus:
-        hdus[1].data["EVENTCLASS"][:] = 1
+    source = make_l2(tmp_path / "l2.fits", phi=(), total_energy=(), time=(), event_id=(), numhit=(),
+                     psi=(), chi=(), distance=())
     with pytest.raises(ValueError, match="no Compton"):
         convert_l2_to_events(source, tmp_path / "events.fits")
     assert not (tmp_path / "events.fits").exists()
